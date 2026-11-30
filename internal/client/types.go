@@ -142,9 +142,9 @@ type CLIToken struct {
 }
 
 // APIError is the body of most error responses, e.g. {"error":"not_found"}
-// (the six error_*.json with an "error" key). Rails' own errors add a
-// "status" member, which lenient decoding ignores. Show the string; never
-// branch on it, except to word read_only_token.
+// (the error_*.json golden files with an "error" key). Rails' own errors
+// add a "status" member, which lenient decoding ignores. Show the string;
+// never branch on it, except to word read_only_token and pick its hint.
 type APIError struct {
 	Error string `json:"error"`
 }
