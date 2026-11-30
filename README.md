@@ -118,7 +118,7 @@ The default calendar is `https://calendar.promisechurch.io`. Point at another on
    pcal rsvps list "Prayer" --date sat
    ```
 
-10. See the website token's status, and your own access tokens.
+10. See the website token's status (admins only), and your own access tokens.
 
     ```sh
     pcal website-token show
@@ -150,7 +150,7 @@ Confirmations open on No. Enter and, on an accessible prompt, Ctrl-D answer No a
 | 1 | Usage, invalid input, or the server's 422 |
 | 2 | Not found |
 | 3 | Not logged in, or the token was rejected |
-| 4 | Forbidden, including a read-only token |
+| 4 | Forbidden: a read-only token, or your role doesn't allow it (the website token is admin only) |
 | 5 | Rate limited |
 | 6 | Network |
 | 7 | The server failed, or the response was not one pcal understands |
