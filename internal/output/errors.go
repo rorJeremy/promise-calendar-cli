@@ -13,7 +13,7 @@ const (
 	ExitUsage     = 1 // bad flags or arguments, or input the server rejected (400, 422)
 	ExitNotFound  = 2 // 404, or no event matches a title
 	ExitAuth      = 3 // not logged in, or the token was rejected (401)
-	ExitForbidden = 4 // the token is read-only (403)
+	ExitForbidden = 4 // 403: the token is read-only, or the person's role doesn't allow this
 	ExitRateLimit = 5 // too many requests (429)
 	ExitNetwork   = 6 // the server couldn't be reached, or timed out
 	ExitAPI       = 7 // a server error (5xx) or any other unexpected failure

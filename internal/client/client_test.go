@@ -199,9 +199,12 @@ func TestSuccessBodyThatIsNotJSON(t *testing.T) {
 
 // TestStatusErrors pins the exit code and hint for every status, decided
 // by status alone. The body's error string is shown, and only words the
-// message for read_only_token.
+// message and hint for read_only_token.
 func TestStatusErrors(t *testing.T) {
 	const serverHint = "The calendar had a problem. Try again later, or report it."
+	// Every other 403 is the person's role (docs/api.md → Errors), which a
+	// new token wouldn't change.
+	const forbiddenHint = "Ask a calendar admin: your role doesn't allow this, and `pcal login` won't change that."
 
 	tests := []struct {
 		name     string
@@ -217,7 +220,8 @@ func TestStatusErrors(t *testing.T) {
 		{"400 from Rails", 400, `{"status":400,"error":"Bad Request"}`, nil, output.CodeInvalidInput, 1, "Bad Request", ""},
 		{"401", 401, `{"error":"unauthorized"}`, map[string]string{"WWW-Authenticate": `Token realm="Application"`}, output.CodeAuth, 3, "unauthorized", "Run `pcal login`."},
 		{"403 read-only token", 403, `{"error":"read_only_token"}`, nil, output.CodeForbidden, 4, "token is read-only", "Run `pcal login` (without --read-only) for a token that can make changes."},
-		{"403 for another reason", 403, `{"error":"forbidden"}`, nil, output.CodeForbidden, 4, "forbidden", ""},
+		{"403 for the person's role", 403, `{"error":"forbidden"}`, nil, output.CodeForbidden, 4, "forbidden", forbiddenHint},
+		{"403 from a proxy, not JSON", 403, "<html><body>403 Forbidden</body></html>", nil, output.CodeForbidden, 4, "Forbidden", forbiddenHint},
 		{"404 from the app", 404, `{"error":"not_found"}`, nil, output.CodeNotFound, 2, "not_found", ""},
 		{"404 from Rails (no such route)", 404, `{"status":404,"error":"Not Found"}`, nil, output.CodeNotFound, 2, "Not Found", ""},
 		{"406 from Rails", 406, `{"status":406,"error":"Not Acceptable"}`, nil, output.CodeAPI, 7, "Not Acceptable", ""},

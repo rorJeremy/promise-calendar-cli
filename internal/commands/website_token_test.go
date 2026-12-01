@@ -124,3 +124,55 @@ func TestWebsiteTokenRotateSignals(t *testing.T) {
 		})
 	}
 }
+
+// TestWebsiteTokenForbidden pins both 403s a token can get on the website
+// token, in the JSON envelope and on a terminal: a member's token gets
+// "forbidden" (the token is admin only), whose hint sends them to an admin,
+// and a read-only token gets read_only_token, whose hint is unchanged.
+func TestWebsiteTokenForbidden(t *testing.T) {
+	const (
+		roleHint     = "Ask a calendar admin: your role doesn't allow this, and `pcal login` won't change that."
+		readOnlyHint = "Run `pcal login` (without --read-only) for a token that can make changes."
+	)
+	tests := []struct {
+		name     string
+		args     []string
+		body     string
+		wantMsg  string
+		wantHint string
+	}{
+		{"member shows", []string{"website-token", "show"}, "error_forbidden.json", "forbidden", roleHint},
+		{"member rotates", []string{"--yes", "website-token", "rotate"}, "error_forbidden.json", "forbidden", roleHint},
+		{"read-only token rotates", []string{"--yes", "website-token", "rotate"}, "error_read_only_token.json", "token is read-only", readOnlyHint},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cal := newFakeCalendar(t)
+			deny := cal.withToken([]string{goodToken}, func(w http.ResponseWriter, _ *http.Request) {
+				cal.serve(w, http.StatusForbidden, tt.body)
+			})
+			cal.route("GET /api_token", deny)
+			cal.route("POST /api_token", deny)
+			h := eventsHarness(t, cal)
+			cacheZone(t, h, "America/Chicago")
+
+			r := h.run(tt.args...)
+
+			require.Equal(t, 4, r.code, r.stdout)
+			env := decodeError(t, r.stdout)
+			require.Equal(t, "forbidden", env.Error.Code)
+			require.Equal(t, tt.wantMsg, env.Error.Message)
+			require.Equal(t, tt.wantHint, env.Error.Hint)
+			require.Empty(t, r.stderr)
+
+			h.outTTY = true
+			h.env["NO_COLOR"] = "1"
+			human := h.run(tt.args...)
+
+			require.Equal(t, 4, human.code, human.stderr)
+			require.Empty(t, human.stdout)
+			require.Equal(t, "Error: "+tt.wantMsg+"\n"+tt.wantHint+"\n", human.stderr)
+		})
+	}
+}

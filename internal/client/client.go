@@ -213,7 +213,8 @@ func (c *Client) networkError(err error, method, target string, timeout time.Dur
 
 // errorFor maps a non-2xx response to an error. The exit code depends on
 // the status alone (docs/api.md → Errors: "Clients decide by HTTP status").
-// The body's error string is the message, worded only for read_only_token.
+// The body's error string is the message, worded only for read_only_token,
+// which also gets its own hint instead of the role hint every other 403 gets.
 func errorFor(status int, header http.Header, body []byte) *output.Error {
 	if status == http.StatusUnprocessableEntity {
 		return validationError(body)
@@ -242,12 +243,21 @@ func errorFor(status int, header http.Header, body []byte) *output.Error {
 	case status == http.StatusUnauthorized:
 		return &output.Error{Code: output.CodeAuth, Message: message, Hint: "Run `pcal login`."}
 	case status == http.StatusForbidden:
-		e := &output.Error{Code: output.CodeForbidden, Message: message}
 		if message == "read_only_token" {
-			e.Message = "token is read-only"
-			e.Hint = "Run `pcal login` (without --read-only) for a token that can make changes."
+			return &output.Error{
+				Code:    output.CodeForbidden,
+				Message: "token is read-only",
+				Hint:    "Run `pcal login` (without --read-only) for a token that can make changes.",
+			}
 		}
-		return e
+		// The app's only other 403 is "forbidden": the person's role doesn't
+		// allow this (docs/api.md → Errors). Roles are read on every request,
+		// so a new token wouldn't help.
+		return &output.Error{
+			Code:    output.CodeForbidden,
+			Message: message,
+			Hint:    "Ask a calendar admin: your role doesn't allow this, and `pcal login` won't change that.",
+		}
 	case status == http.StatusNotFound:
 		return &output.Error{Code: output.CodeNotFound, Message: message}
 	case status == http.StatusTooManyRequests:

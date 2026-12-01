@@ -33,7 +33,7 @@ pcal talks to the Promise Church calendar. People see tables. Scripts see a JSON
 | 1 | Usage, 400, or 422 |
 | 2 | Not found |
 | 3 | Not logged in, or the token was rejected |
-| 4 | Forbidden, including a read-only token |
+| 4 | Forbidden: a read-only token, or the person's role doesn't allow it (the website token is admin only). Only the read-only case is fixed by `pcal login` |
 | 5 | Rate limited |
 | 6 | Network |
 | 7 | Server or unexpected error |
