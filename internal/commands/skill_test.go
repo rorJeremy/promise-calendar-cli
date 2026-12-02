@@ -3,6 +3,7 @@ package commands
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -19,6 +20,28 @@ func TestSkillSaysWhereTheErrorGoes(t *testing.T) {
 	require.Contains(t, text, "With `--json`, the error envelope goes to stdout. A human terminal or `--csv` writes the error to stderr.")
 	require.Contains(t, text, "Exits 130 and 143 print one line on stderr and no envelope.")
 	require.NotContains(t, text, "A non-zero exit still has the error envelope on stdout, except 130 and 143")
+}
+
+// The calendar checks a token's permission before the person's role, so
+// a read token on `website-token rotate` gets "token is read-only" (fixed
+// by `pcal login`), even for a member. The README and the skill must not
+// say every member gets "admin only" or that logging in never helps.
+func TestReadmeAndSkillQualifyTheAdminOnlyMessage(t *testing.T) {
+	skill := string(skills.Skill)
+	require.Contains(t, skill, "Check `permission` as well as `role` first, because the calendar checks the token's permission before the role.")
+	require.Contains(t, skill, "`website-token rotate` with a `read` token exits 4 with code `forbidden` and the message `token is read-only`, for an admin or a member. `pcal login` without `--read-only` fixes that part")
+	require.Contains(t, skill, "For a member, `website-token show` (with either permission) and `rotate` with a `write` token exit 4 with code `forbidden` and the message `the website token is admin only`.")
+	require.NotContains(t, skill, "For a member, `website-token show` and `rotate` exit 4")
+
+	_, file, _, ok := runtime.Caller(0)
+	require.True(t, ok)
+	body, err := os.ReadFile(filepath.Join(filepath.Dir(file), "..", "..", "README.md"))
+	require.NoError(t, err)
+	readme := string(body)
+	require.Contains(t, readme, "`pcal whoami` shows your role and your token's permission")
+	require.Contains(t, readme, "`rotate` with a read token exits 4 with `token is read-only`, for an admin or a member. `pcal login` without `--read-only` fixes that part.")
+	require.Contains(t, readme, "For a member, `website-token show`, and `rotate` with a write token, exit 4 with `the website token is admin only`.")
+	require.NotContains(t, readme, "For a member, `website-token show` and `rotate` exit 4")
 }
 
 func TestSkillInstall(t *testing.T) {
