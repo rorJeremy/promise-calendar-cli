@@ -125,32 +125,47 @@ func TestWebsiteTokenRotateSignals(t *testing.T) {
 	}
 }
 
-// TestWebsiteTokenForbidden pins both 403s a token can get on the website
-// token, in the JSON envelope and on a terminal: a member's token gets
-// "forbidden" (the token is admin only), whose hint sends them to an admin,
-// and a read-only token gets read_only_token, whose hint is unchanged.
+// TestWebsiteTokenForbidden pins what a refused website-token show or rotate
+// says, in the JSON envelope and on a terminal. The website token is admin
+// only, so any 403 there other than read_only_token (the app's role 403 is
+// {"error":"forbidden"}; a proxy's may be another body, HTML, or nothing)
+// says so, with exit 4 and the code "forbidden". A read-only token keeps its
+// own message and hint, and a 401 or a 404 is unchanged.
 func TestWebsiteTokenForbidden(t *testing.T) {
 	const (
-		roleHint     = "Ask a calendar admin: your role doesn't allow this, and `pcal login` won't change that."
-		readOnlyHint = "Run `pcal login` (without --read-only) for a token that can make changes."
+		adminOnly     = "the website token is admin only"
+		adminOnlyHint = "Ask a calendar admin to show or rotate it. `pcal login` won't change that."
+		readOnlyHint  = "Run `pcal login` (without --read-only) for a token that can make changes."
 	)
+	show := []string{"website-token", "show"}
+	rotate := []string{"--yes", "website-token", "rotate"}
 	tests := []struct {
 		name     string
 		args     []string
+		status   int
 		body     string
+		wantCode string
+		wantExit int
 		wantMsg  string
 		wantHint string
 	}{
-		{"member shows", []string{"website-token", "show"}, "error_forbidden.json", "forbidden", roleHint},
-		{"member rotates", []string{"--yes", "website-token", "rotate"}, "error_forbidden.json", "forbidden", roleHint},
-		{"read-only token rotates", []string{"--yes", "website-token", "rotate"}, "error_read_only_token.json", "token is read-only", readOnlyHint},
+		{"member shows", show, http.StatusForbidden, string(golden(t, "error_forbidden.json")), "forbidden", 4, adminOnly, adminOnlyHint},
+		{"member rotates", rotate, http.StatusForbidden, string(golden(t, "error_forbidden.json")), "forbidden", 4, adminOnly, adminOnlyHint},
+		{"another 403 body", show, http.StatusForbidden, `{"error":"not_allowed"}`, "forbidden", 4, adminOnly, adminOnlyHint},
+		{"a 403 with an empty body", rotate, http.StatusForbidden, "", "forbidden", 4, adminOnly, adminOnlyHint},
+		{"a 403 from a proxy, not JSON", show, http.StatusForbidden, "<html><body>403 Forbidden</body></html>", "forbidden", 4, adminOnly, adminOnlyHint},
+		{"read-only token rotates", rotate, http.StatusForbidden, string(golden(t, "error_read_only_token.json")), "forbidden", 4, "token is read-only", readOnlyHint},
+		{"401 on show", show, http.StatusUnauthorized, string(golden(t, "error_unauthorized.json")), "auth_required", 3, "unauthorized", "Run `pcal login`."},
+		{"404 on rotate", rotate, http.StatusNotFound, string(golden(t, "error_not_found.json")), "not_found", 2, "not_found", ""},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			cal := newFakeCalendar(t)
 			deny := cal.withToken([]string{goodToken}, func(w http.ResponseWriter, _ *http.Request) {
-				cal.serve(w, http.StatusForbidden, tt.body)
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(tt.status)
+				_, _ = w.Write([]byte(tt.body))
 			})
 			cal.route("GET /api_token", deny)
 			cal.route("POST /api_token", deny)
@@ -159,9 +174,9 @@ func TestWebsiteTokenForbidden(t *testing.T) {
 
 			r := h.run(tt.args...)
 
-			require.Equal(t, 4, r.code, r.stdout)
+			require.Equal(t, tt.wantExit, r.code, r.stdout)
 			env := decodeError(t, r.stdout)
-			require.Equal(t, "forbidden", env.Error.Code)
+			require.Equal(t, tt.wantCode, env.Error.Code)
 			require.Equal(t, tt.wantMsg, env.Error.Message)
 			require.Equal(t, tt.wantHint, env.Error.Hint)
 			require.Empty(t, r.stderr)
@@ -170,9 +185,41 @@ func TestWebsiteTokenForbidden(t *testing.T) {
 			h.env["NO_COLOR"] = "1"
 			human := h.run(tt.args...)
 
-			require.Equal(t, 4, human.code, human.stderr)
+			want := "Error: " + tt.wantMsg + "\n"
+			if tt.wantHint != "" {
+				want += tt.wantHint + "\n"
+			}
+			require.Equal(t, tt.wantExit, human.code, human.stderr)
 			require.Empty(t, human.stdout)
-			require.Equal(t, "Error: "+tt.wantMsg+"\n"+tt.wantHint+"\n", human.stderr)
+			require.Equal(t, want, human.stderr)
 		})
 	}
+}
+
+// TestForbiddenElsewhereKeepsTheRoleHint: only the website token says
+// "admin only". A role 403 from any other command keeps the server's
+// message and the generic hint.
+func TestForbiddenElsewhereKeepsTheRoleHint(t *testing.T) {
+	const roleHint = "Ask a calendar admin: your role doesn't allow this, and `pcal login` won't change that."
+	cal := newFakeCalendar(t)
+	installTags(t, cal, golden(t, "tags.json"))
+	cal.route("POST /tags", cal.withToken([]string{goodToken}, func(w http.ResponseWriter, _ *http.Request) {
+		cal.serve(w, http.StatusForbidden, "error_forbidden.json")
+	}))
+	h := tagsHarness(t, cal)
+
+	r := h.run("tags", "create", "Missions")
+
+	require.Equal(t, 4, r.code, r.stdout)
+	env := decodeError(t, r.stdout)
+	require.Equal(t, "forbidden", env.Error.Code)
+	require.Equal(t, "forbidden", env.Error.Message)
+	require.Equal(t, roleHint, env.Error.Hint)
+
+	h.outTTY = true
+	h.env["NO_COLOR"] = "1"
+	human := h.run("tags", "create", "Missions")
+
+	require.Equal(t, 4, human.code, human.stderr)
+	require.Equal(t, "Error: forbidden\n"+roleHint+"\n", human.stderr)
 }

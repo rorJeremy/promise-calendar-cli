@@ -29,6 +29,8 @@ pcal talks to the Promise Church calendar. People see tables. Scripts see a JSON
 
 `pcal whoami --json` returns `id`, `name`, `email_address`, `role`, `permission`, and `time_zone`. `role` is the person's (`admin` or `member`). `permission` is the token's (`read` or `write`). `pcal login --json` returns the same object.
 
+The website token is admin only. For a member, `website-token show` and `rotate` exit 4 with code `forbidden` and the message `the website token is admin only`. Do not retry or run `pcal login` again. Check `role` first.
+
 ## Exit codes
 
 | Code | Meaning |

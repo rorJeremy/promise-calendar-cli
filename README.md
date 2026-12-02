@@ -136,6 +136,8 @@ The default calendar is `https://calendar.promisechurch.io`. Point at another on
     pcal tokens list
     ```
 
+    For a member, `website-token show` and `rotate` exit 4 with `the website token is admin only`. A new `pcal login` won't change that. `pcal whoami` shows your role.
+
 Dates accept `2026-11-07`, `today`, `tomorrow`, `sat`, and `next sun`. Times accept `6pm` and `18:30`. Both are interpreted in the calendar's time zone.
 
 ## Output
