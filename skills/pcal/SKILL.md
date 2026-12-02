@@ -25,6 +25,10 @@ pcal talks to the Promise Church calendar. People see tables. Scripts see a JSON
 - `rsvps delete` takes the RSVP's ID, not the person's name. `tokens revoke` takes the token's ID, not its description.
 - `--tag` takes tag names and resolves them to IDs.
 
+## Who you are
+
+`pcal whoami --json` returns `id`, `name`, `email_address`, `role`, `permission`, and `time_zone`. `role` is the person's (`admin` or `member`). `permission` is the token's (`read` or `write`). `pcal login --json` returns the same object.
+
 ## Exit codes
 
 | Code | Meaning |

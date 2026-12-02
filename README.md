@@ -60,11 +60,22 @@ The default calendar is `https://calendar.promisechurch.io`. Point at another on
 
 ## Recipes
 
-1. See who the token belongs to.
+1. See who the token belongs to, their role (`admin` or `member`), and whether the token can read or write.
 
    ```sh
    pcal whoami
    ```
+
+   ```text
+   Name        Admin User
+   Email       admin@example.com
+   Role        admin
+   Permission  write
+   Time zone   America/Chicago
+   ID          ae6c10d0-0b13-554c-b976-a05d8a18f0cc
+   ```
+
+   `--json` gives `id`, `name`, `email_address`, `role`, `permission`, and `time_zone`. `pcal login --json` prints the same object.
 
 2. List the next month of events.
 
