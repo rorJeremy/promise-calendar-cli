@@ -136,7 +136,7 @@ The default calendar is `https://calendar.promisechurch.io`. Point at another on
     pcal tokens list
     ```
 
-    `pcal whoami` shows your role and your token's permission, and both matter here. The calendar checks the permission first, so `rotate` with a read token exits 4 with `token is read-only`, for an admin or a member. `pcal login` without `--read-only` fixes that part. For a member, `website-token show`, and `rotate` with a write token, exit 4 with `the website token is admin only`. A new `pcal login` won't change that.
+    `pcal whoami` shows your role and your token's permission, and both matter here. The calendar checks the permission first, so `rotate` with a read token exits 4 with `token is read-only`, for an admin or a member. `pcal login` without `--read-only` fixes that part. For a member, `website-token show`, and `rotate` with a write token, exit 4 with `the website token is admin only`. A new `pcal login` won't change that. The calendar answers `admin_only` there, and older calendars answer `forbidden`; pcal says the same for both.
 
 Dates accept `2026-11-07`, `today`, `tomorrow`, `sat`, and `next sun`. Times accept `6pm` and `18:30`. Both are interpreted in the calendar's time zone.
 
