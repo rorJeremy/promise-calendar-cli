@@ -127,10 +127,11 @@ func TestWebsiteTokenRotateSignals(t *testing.T) {
 
 // TestWebsiteTokenForbidden pins what a refused website-token show or rotate
 // says, in the JSON envelope and on a terminal. The website token is admin
-// only, so any 403 there other than read_only_token (the app's role 403 is
-// {"error":"forbidden"}; a proxy's may be another body, HTML, or nothing)
-// says so, with exit 4 and the code "forbidden". A read-only token keeps its
-// own message and hint, and a 401 or a 404 is unchanged.
+// only: the calendar answers {"error":"admin_only"}, older calendars
+// {"error":"forbidden"}, and a proxy may send another body, HTML, or
+// nothing. Any 403 there other than read_only_token says so, with exit 4
+// and the code "forbidden". A read-only token keeps its own message and
+// hint, and a 401 or a 404 is unchanged.
 func TestWebsiteTokenForbidden(t *testing.T) {
 	const (
 		adminOnly     = "the website token is admin only"
@@ -149,9 +150,12 @@ func TestWebsiteTokenForbidden(t *testing.T) {
 		wantMsg  string
 		wantHint string
 	}{
-		{"member shows", show, http.StatusForbidden, string(golden(t, "error_forbidden.json")), "forbidden", 4, adminOnly, adminOnlyHint},
-		{"member rotates", rotate, http.StatusForbidden, string(golden(t, "error_forbidden.json")), "forbidden", 4, adminOnly, adminOnlyHint},
+		{"member shows", show, http.StatusForbidden, string(golden(t, "error_admin_only.json")), "forbidden", 4, adminOnly, adminOnlyHint},
+		{"member rotates", rotate, http.StatusForbidden, string(golden(t, "error_admin_only.json")), "forbidden", 4, adminOnly, adminOnlyHint},
+		{"member shows, older calendar", show, http.StatusForbidden, string(golden(t, "error_forbidden.json")), "forbidden", 4, adminOnly, adminOnlyHint},
+		{"member rotates, older calendar", rotate, http.StatusForbidden, string(golden(t, "error_forbidden.json")), "forbidden", 4, adminOnly, adminOnlyHint},
 		{"another 403 body", show, http.StatusForbidden, `{"error":"not_allowed"}`, "forbidden", 4, adminOnly, adminOnlyHint},
+		{"an unknown 403 string on rotate", rotate, http.StatusForbidden, `{"error":"nope"}`, "forbidden", 4, adminOnly, adminOnlyHint},
 		{"a 403 with an empty body", rotate, http.StatusForbidden, "", "forbidden", 4, adminOnly, adminOnlyHint},
 		{"a 403 from a proxy, not JSON", show, http.StatusForbidden, "<html><body>403 Forbidden</body></html>", "forbidden", 4, adminOnly, adminOnlyHint},
 		{"read-only token rotates", rotate, http.StatusForbidden, string(golden(t, "error_read_only_token.json")), "forbidden", 4, "token is read-only", readOnlyHint},
@@ -194,6 +198,88 @@ func TestWebsiteTokenForbidden(t *testing.T) {
 			require.Equal(t, want, human.stderr)
 		})
 	}
+}
+
+// TestWebsiteTokenChecksPermissionBeforeRole serves /api_token the way the
+// calendar checks a member: the token's permission first (a read token's
+// non-GET is read_only_token), then the role (admin_only). So a member's
+// show gets "admin only" with either permission, and so does rotate with a
+// write token, but rotate with a read token gets "token is read-only".
+func TestWebsiteTokenChecksPermissionBeforeRole(t *testing.T) {
+	const (
+		readToken     = "pcal_read"
+		adminOnly     = "the website token is admin only"
+		adminOnlyHint = "Ask a calendar admin to show or rotate it. `pcal login` won't change that."
+		readOnlyHint  = "Run `pcal login` (without --read-only) for a token that can make changes."
+	)
+	tests := []struct {
+		name     string
+		token    string
+		args     []string
+		wantMsg  string
+		wantHint string
+	}{
+		{"member shows with a read token", readToken, []string{"website-token", "show"}, adminOnly, adminOnlyHint},
+		{"member shows with a write token", goodToken, []string{"website-token", "show"}, adminOnly, adminOnlyHint},
+		{"member rotates with a write token", goodToken, []string{"--yes", "website-token", "rotate"}, adminOnly, adminOnlyHint},
+		{"member rotates with a read token", readToken, []string{"--yes", "website-token", "rotate"}, "token is read-only", readOnlyHint},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cal := newFakeCalendar(t)
+			member := cal.withToken([]string{goodToken, readToken}, func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodGet && r.Header.Get("Authorization") == "Bearer "+readToken {
+					cal.serve(w, http.StatusForbidden, "error_read_only_token.json")
+					return
+				}
+				cal.serve(w, http.StatusForbidden, "error_admin_only.json")
+			})
+			cal.route("GET /api_token", member)
+			cal.route("POST /api_token", member)
+			h := eventsHarness(t, cal)
+			h.env["PCAL_TOKEN"] = tt.token
+			cacheZone(t, h, "America/Chicago")
+
+			r := h.run(tt.args...)
+
+			require.Equal(t, 4, r.code, r.stdout)
+			env := decodeError(t, r.stdout)
+			require.Equal(t, "forbidden", env.Error.Code)
+			require.Equal(t, tt.wantMsg, env.Error.Message)
+			require.Equal(t, tt.wantHint, env.Error.Hint)
+			require.Len(t, cal.requests(), 1)
+		})
+	}
+}
+
+// TestAdminOnlyElsewhereKeepsTheRoleHint: the calendar sends admin_only
+// for tokens only on /api_token, but if another command gets it, the
+// message says what was refused, with the generic role hint (exit 4, code
+// "forbidden"), not the raw string.
+func TestAdminOnlyElsewhereKeepsTheRoleHint(t *testing.T) {
+	const roleHint = "Ask a calendar admin: your role doesn't allow this, and `pcal login` won't change that."
+	cal := newFakeCalendar(t)
+	installTags(t, cal, golden(t, "tags.json"))
+	cal.route("POST /tags", cal.withToken([]string{goodToken}, func(w http.ResponseWriter, _ *http.Request) {
+		cal.serve(w, http.StatusForbidden, "error_admin_only.json")
+	}))
+	h := tagsHarness(t, cal)
+
+	r := h.run("tags", "create", "Missions")
+
+	require.Equal(t, 4, r.code, r.stdout)
+	env := decodeError(t, r.stdout)
+	require.Equal(t, "forbidden", env.Error.Code)
+	require.Equal(t, "only a calendar admin can do this", env.Error.Message)
+	require.Equal(t, roleHint, env.Error.Hint)
+
+	h.outTTY = true
+	h.env["NO_COLOR"] = "1"
+	human := h.run("tags", "create", "Missions")
+
+	require.Equal(t, 4, human.code, human.stderr)
+	require.Equal(t, "Error: only a calendar admin can do this\n"+roleHint+"\n", human.stderr)
 }
 
 // TestForbiddenElsewhereKeepsTheRoleHint: only the website token says

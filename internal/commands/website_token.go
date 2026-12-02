@@ -26,9 +26,10 @@ const readOnlyMessage = "token is read-only"
 
 // adminOnly words a 403 from /api_token: the website token is admin only
 // (the calendar app's ApiTokenPolicy), so any 403 there but read_only_token
-// is a member's. Like the client's other hints, it's picked by status, so a
-// 403 with another body or none says the same. Exit 4 and the code
-// "forbidden" are unchanged; any other error is returned as is.
+// is a member's. The calendar says admin_only, older calendars forbidden,
+// and a proxy may send another body or none, so it's picked by status and
+// all of them say the same. Exit 4 and the code "forbidden" are unchanged;
+// any other error is returned as is.
 func adminOnly(err error) error {
 	var e *output.Error
 	if !errors.As(err, &e) || e.Code != output.CodeForbidden || e.Message == readOnlyMessage {
