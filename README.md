@@ -77,6 +77,18 @@ The default calendar is `https://calendar.promisechurch.io`. Point at another on
 
    `--json` gives `id`, `name`, `email_address`, `role`, `permission`, and `time_zone`. `pcal login --json` prints the same object.
 
+   `pcal auth status` also shows your role, your token's permission, and where pcal keeps the token. Like `whoami`, it asks the calendar each time.
+
+   ```text
+   URL         https://calendar.promisechurch.io
+   User        Admin User <admin@example.com>
+   Role        admin
+   Permission  write
+   Token       in the system keyring, from `pcal login`
+   ```
+
+   Its `--json` gives `url`, `name`, `email_address`, `role`, `permission`, `store`, and `source`; a calendar from before roles sends no role, and then `role` is left out.
+
 2. List the next month of events.
 
    ```sh
