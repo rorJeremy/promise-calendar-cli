@@ -67,6 +67,28 @@ func TestReadmeAndSkillDescribeAuthStatus(t *testing.T) {
 		"   Token       in the system keyring, from `pcal login`\n")
 }
 
+// The README and the skill say whoami (and login --json) leaves role out
+// for a calendar from before roles, as TestWhoamiOnACalendarWithoutRoles
+// checks, and the README's example card matches TestWhoamiCard.
+func TestReadmeAndSkillDescribeWhoami(t *testing.T) {
+	skill := string(skills.Skill)
+	require.Contains(t, skill, "`pcal whoami --json` returns `id`, `name`, `email_address`, `role`, `permission`, and `time_zone`.")
+	require.Contains(t, skill, "`pcal login --json` returns the same object. A calendar from before roles sends no role, and then `role` is left out.")
+
+	_, file, _, ok := runtime.Caller(0)
+	require.True(t, ok)
+	body, err := os.ReadFile(filepath.Join(filepath.Dir(file), "..", "..", "README.md"))
+	require.NoError(t, err)
+	readme := string(body)
+	require.Contains(t, readme, "`--json` gives `id`, `name`, `email_address`, `role`, `permission`, and `time_zone`. `pcal login --json` prints the same object. A calendar from before roles sends no role; then `role` is left out of the JSON and the card has no Role row.")
+	require.Contains(t, readme, "   Name        Admin User\n"+
+		"   Email       admin@example.com\n"+
+		"   Role        admin\n"+
+		"   Permission  write\n"+
+		"   Time zone   America/Chicago\n"+
+		"   ID          ae6c10d0-0b13-554c-b976-a05d8a18f0cc\n")
+}
+
 func TestSkillInstall(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)

@@ -27,7 +27,7 @@ pcal talks to the Promise Church calendar. People see tables. Scripts see a JSON
 
 ## Who you are
 
-`pcal whoami --json` returns `id`, `name`, `email_address`, `role`, `permission`, and `time_zone`. `role` is the person's (`admin` or `member`). `permission` is the token's (`read` or `write`). `pcal login --json` returns the same object.
+`pcal whoami --json` returns `id`, `name`, `email_address`, `role`, `permission`, and `time_zone`. `role` is the person's (`admin` or `member`). `permission` is the token's (`read` or `write`). `pcal login --json` returns the same object. A calendar from before roles sends no role, and then `role` is left out.
 
 `pcal auth status --json` returns `url`, `name`, `email_address`, `role`, `permission`, `store`, and `source`. It asks the calendar each time, as `whoami` does, so `role` is current. A calendar from before roles sends no role, and then `role` is left out. `store` is where the token is kept (`keyring`, `file`, or `env`). `source` is how pcal got it (`browser`, `imported`, or `env`).
 

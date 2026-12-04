@@ -75,7 +75,7 @@ The default calendar is `https://calendar.promisechurch.io`. Point at another on
    ID          ae6c10d0-0b13-554c-b976-a05d8a18f0cc
    ```
 
-   `--json` gives `id`, `name`, `email_address`, `role`, `permission`, and `time_zone`. `pcal login --json` prints the same object.
+   `--json` gives `id`, `name`, `email_address`, `role`, `permission`, and `time_zone`. `pcal login --json` prints the same object. A calendar from before roles sends no role; then `role` is left out of the JSON and the card has no Role row.
 
    `pcal auth status` also shows your role, your token's permission, and where pcal keeps the token. Like `whoami`, it asks the calendar each time.
 
