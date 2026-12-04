@@ -685,6 +685,48 @@ func TestAuthStatusMember(t *testing.T) {
 		"Token       from PCAL_TOKEN\n", card.stdout)
 }
 
+// The role and the token's permission are separate: an admin can hold a
+// read token and a member a write token. auth status shows each as the
+// calendar sends it, so the crossed pairs catch a role derived from the
+// permission.
+func TestAuthStatusRoleIsNotThePermission(t *testing.T) {
+	tests := []struct{ role, permission string }{
+		{"admin", "write"},
+		{"admin", "read"},
+		{"member", "write"},
+		{"member", "read"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.role+" with a "+tt.permission+" token", func(t *testing.T) {
+			cal := newFakeCalendar(t)
+			body := strings.NewReplacer(`"role": "admin"`, `"role": "`+tt.role+`"`,
+				`"permission": "write"`, `"permission": "`+tt.permission+`"`).
+				Replace(string(golden(t, "identity.json")))
+			require.Contains(t, body, `"role": "`+tt.role+`"`)
+			require.Contains(t, body, `"permission": "`+tt.permission+`"`)
+			serveIdentity(cal, body)
+			h := newHarness(t, cal.URL())
+			h.env["PCAL_TOKEN"] = goodToken
+
+			r := h.run("auth", "status")
+
+			require.Equal(t, 0, r.code, "stdout: %s", r.stdout)
+			var got map[string]string
+			require.NoError(t, json.Unmarshal(decodeEnvelope(t, r.stdout).Data, &got))
+			require.Equal(t, tt.role, got["role"])
+			require.Equal(t, tt.permission, got["permission"])
+
+			h.outTTY = true
+			h.env["NO_COLOR"] = "1"
+			card := h.run("auth", "status")
+
+			require.Equal(t, 0, card.code, "stderr: %s", card.stderr)
+			require.Contains(t, card.stdout, "Role        "+tt.role+"\nPermission  "+tt.permission+"\n")
+		})
+	}
+}
+
 // A calendar from before roles sends no role. auth status still works and
 // leaves role out: no "role" key in JSON and no Role row on the card.
 func TestAuthStatusOnACalendarWithoutRoles(t *testing.T) {
