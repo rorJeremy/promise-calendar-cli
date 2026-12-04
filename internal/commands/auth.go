@@ -20,12 +20,18 @@ func newAuthCmd(a *app) *cobra.Command {
 	return cmd
 }
 
-// authStatus is `pcal auth status`'s data.
+// authStatus is `pcal auth status`'s data. Its fields come from the live
+// GET /my/identity the command makes, not from anything stored: the role
+// is never cached, so a changed role shows at once.
 type authStatus struct {
 	URL          string `json:"url"`
 	Name         string `json:"name"`
 	EmailAddress string `json:"email_address"`
-	Permission   string `json:"permission"`
+	// Role is the person's role ("admin" or "member"), between email_address
+	// and permission as in whoami. A calendar from before roles sends none,
+	// so the key is left out rather than shown empty.
+	Role       string `json:"role,omitempty"`
+	Permission string `json:"permission"`
 	// Store is where the token is kept: keyring, file, or env.
 	Store string `json:"store"`
 	// Source is how pcal got it: browser (pcal login), imported (--with-token),
@@ -38,9 +44,9 @@ func newAuthStatusCmd(a *app) *cobra.Command {
 	return &cobra.Command{
 		Use:   "status",
 		Short: "Show who you're logged in as, and where the token is kept",
-		Long: "Show the calendar, who the token belongs to, what it may do (read or\n" +
-			"write), and where pcal keeps it. It asks the calendar, so it also checks\n" +
-			"that the token still works.",
+		Long: "Show the calendar, who the token belongs to, their role (admin or member),\n" +
+			"what the token may do (read or write), and where pcal keeps it. It asks the\n" +
+			"calendar, so it also checks that the token still works.",
 		Args: unknownCommand,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			s, err := a.open()
@@ -55,17 +61,24 @@ func newAuthStatusCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			fields := []output.Field{
+				{Label: "URL", Value: s.baseURL},
+				{Label: "User", Value: id.Name + " <" + id.EmailAddress + ">"},
+			}
+			// An older calendar sends no role: show no Role row then.
+			if id.Role != "" {
+				fields = append(fields, output.Field{Label: "Role", Value: id.Role})
+			}
+			fields = append(fields,
+				output.Field{Label: "Permission", Value: id.Permission},
+				output.Field{Label: "Token", Value: tokenLine(s.credential, dir)},
+			)
 			return a.printer.Print(output.Result{
 				Data: authStatus{
-					URL: s.baseURL, Name: id.Name, EmailAddress: id.EmailAddress, Permission: id.Permission,
-					Store: s.credential.Store, Source: string(s.credential.Source),
+					URL: s.baseURL, Name: id.Name, EmailAddress: id.EmailAddress, Role: id.Role,
+					Permission: id.Permission, Store: s.credential.Store, Source: string(s.credential.Source),
 				},
-				Card: &output.Card{Fields: []output.Field{
-					{Label: "URL", Value: s.baseURL},
-					{Label: "User", Value: id.Name + " <" + id.EmailAddress + ">"},
-					{Label: "Permission", Value: id.Permission},
-					{Label: "Token", Value: tokenLine(s.credential, dir)},
-				}},
+				Card: &output.Card{Fields: fields},
 			})
 		},
 	}

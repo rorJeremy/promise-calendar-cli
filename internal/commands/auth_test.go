@@ -616,12 +616,15 @@ func TestAuthStatus(t *testing.T) {
 			r := h.run("auth", "status")
 
 			require.Equal(t, 0, r.code, "stdout: %s", r.stdout)
-			var got authStatus
+			var got map[string]string
 			require.NoError(t, json.Unmarshal(decodeEnvelope(t, r.stdout).Data, &got))
-			require.Equal(t, authStatus{
-				URL: cal.URL(), Name: "Admin User", EmailAddress: "admin@example.com",
-				Permission: "write", Store: tt.wantStore, Source: tt.wantSrc,
+			require.Equal(t, map[string]string{
+				"url": cal.URL(), "name": "Admin User", "email_address": "admin@example.com",
+				"role": "admin", "permission": "write", "store": tt.wantStore, "source": tt.wantSrc,
 			}, got)
+			// role sits between email_address and permission, as in whoami.
+			require.Equal(t, []string{"url", "name", "email_address", "role", "permission", "store", "source"},
+				objectKeys(t, decodeEnvelope(t, r.stdout).Data))
 			require.Equal(t, "America/Chicago", h.savedConfig().TimeZone)
 		})
 	}
@@ -639,8 +642,76 @@ func TestAuthStatusCard(t *testing.T) {
 	require.Equal(t, 0, r.code, "stderr: %s", r.stderr)
 	require.Equal(t, "URL         "+cal.URL()+"\n"+
 		"User        Admin User <admin@example.com>\n"+
+		"Role        admin\n"+
 		"Permission  write\n"+
 		"Token       in the system keyring, from `pcal login`\n", r.stdout)
+}
+
+// serveIdentity makes cal answer GET /my/identity with body, for goodToken.
+func serveIdentity(cal *fakeCalendar, body string) {
+	cal.route("GET /my/identity", cal.withToken([]string{goodToken}, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(body))
+	}))
+}
+
+// A member's token shows role "member", as whoami does, in JSON and on
+// the card, next to the token's own permission.
+func TestAuthStatusMember(t *testing.T) {
+	cal := newFakeCalendar(t)
+	member := strings.NewReplacer(`"role": "admin"`, `"role": "member"`, `"permission": "write"`, `"permission": "read"`).
+		Replace(string(golden(t, "identity.json")))
+	require.Contains(t, member, `"role": "member"`)
+	serveIdentity(cal, member)
+	h := newHarness(t, cal.URL())
+	h.env["PCAL_TOKEN"] = goodToken
+
+	r := h.run("auth", "status")
+
+	require.Equal(t, 0, r.code, "stdout: %s", r.stdout)
+	require.JSONEq(t, `{"url": "`+cal.URL()+`", "name": "Admin User", "email_address": "admin@example.com",
+		"role": "member", "permission": "read", "store": "env", "source": "env"}`,
+		string(decodeEnvelope(t, r.stdout).Data))
+
+	h.outTTY = true
+	h.env["NO_COLOR"] = "1"
+	card := h.run("auth", "status")
+
+	require.Equal(t, 0, card.code, "stderr: %s", card.stderr)
+	require.Equal(t, "URL         "+cal.URL()+"\n"+
+		"User        Admin User <admin@example.com>\n"+
+		"Role        member\n"+
+		"Permission  read\n"+
+		"Token       from PCAL_TOKEN\n", card.stdout)
+}
+
+// A calendar from before roles sends no role. auth status still works and
+// leaves role out: no "role" key in JSON and no Role row on the card.
+func TestAuthStatusOnACalendarWithoutRoles(t *testing.T) {
+	cal := newFakeCalendar(t)
+	older := strings.Replace(string(golden(t, "identity.json")), "  \"role\": \"admin\",\n", "", 1)
+	require.NotContains(t, older, "role")
+	serveIdentity(cal, older)
+	h := newHarness(t, cal.URL())
+	h.env["PCAL_TOKEN"] = goodToken
+
+	r := h.run("auth", "status")
+
+	require.Equal(t, 0, r.code, "stdout: %s", r.stdout)
+	data := decodeEnvelope(t, r.stdout).Data
+	require.Equal(t, []string{"url", "name", "email_address", "permission", "store", "source"}, objectKeys(t, data))
+	require.JSONEq(t, `{"url": "`+cal.URL()+`", "name": "Admin User", "email_address": "admin@example.com",
+		"permission": "write", "store": "env", "source": "env"}`, string(data))
+
+	h.outTTY = true
+	h.env["NO_COLOR"] = "1"
+	card := h.run("auth", "status")
+
+	require.Equal(t, 0, card.code, "stderr: %s", card.stderr)
+	require.Equal(t, "URL         "+cal.URL()+"\n"+
+		"User        Admin User <admin@example.com>\n"+
+		"Permission  write\n"+
+		"Token       from PCAL_TOKEN\n", card.stdout)
 }
 
 func TestAuthStatusTokenLine(t *testing.T) {
