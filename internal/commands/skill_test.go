@@ -59,6 +59,12 @@ func TestReadmeAndSkillDescribeAuthStatus(t *testing.T) {
 	readme := string(body)
 	require.Contains(t, readme, "`pcal auth status` also shows your role, your token's permission, and where pcal keeps the token.")
 	require.Contains(t, readme, "Its `--json` gives `url`, `name`, `email_address`, `role`, `permission`, `store`, and `source`; a calendar from before roles sends no role, and then `role` is left out.")
+	// The example card has the Role row between User and Permission, as
+	// TestAuthStatusCard renders it.
+	require.Contains(t, readme, "   User        Admin User <admin@example.com>\n"+
+		"   Role        admin\n"+
+		"   Permission  write\n"+
+		"   Token       in the system keyring, from `pcal login`\n")
 }
 
 func TestSkillInstall(t *testing.T) {
