@@ -20,9 +20,11 @@ func newAuthCmd(a *app) *cobra.Command {
 	return cmd
 }
 
-// authStatus is `pcal auth status`'s data. Its fields come from the live
-// GET /my/identity the command makes, not from anything stored: the role
-// is never cached, so a changed role shows at once.
+// authStatus is `pcal auth status`'s data. URL is the calendar pcal
+// resolved (--url, PCAL_URL, or the config file). Name, EmailAddress,
+// Role, and Permission come from the live GET /my/identity the command
+// makes: the role is never cached, so a changed role shows at once.
+// Store and Source come from the credential pcal found.
 type authStatus struct {
 	URL          string `json:"url"`
 	Name         string `json:"name"`
