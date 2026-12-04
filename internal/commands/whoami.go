@@ -22,17 +22,21 @@ func newWhoamiCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return a.printer.Print(output.Result{
-				Data: id,
-				Card: &output.Card{Fields: []output.Field{
-					{Label: "Name", Value: id.Name},
-					{Label: "Email", Value: id.EmailAddress},
-					{Label: "Role", Value: id.Role},
-					{Label: "Permission", Value: id.Permission},
-					{Label: "Time zone", Value: id.TimeZone},
-					{Label: "ID", Value: id.ID},
-				}},
-			})
+			fields := []output.Field{
+				{Label: "Name", Value: id.Name},
+				{Label: "Email", Value: id.EmailAddress},
+			}
+			// An older calendar sends no role: show no Role row then, as
+			// auth status does.
+			if id.Role != "" {
+				fields = append(fields, output.Field{Label: "Role", Value: id.Role})
+			}
+			fields = append(fields,
+				output.Field{Label: "Permission", Value: id.Permission},
+				output.Field{Label: "Time zone", Value: id.TimeZone},
+				output.Field{Label: "ID", Value: id.ID},
+			)
+			return a.printer.Print(output.Result{Data: id, Card: &output.Card{Fields: fields}})
 		},
 	}
 }

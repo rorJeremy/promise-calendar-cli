@@ -76,6 +76,25 @@ func TestLoginWithTokenFromAPipe(t *testing.T) {
 	require.Equal(t, "America/Chicago", h.savedConfig().TimeZone)
 }
 
+// login --json prints the same object as whoami, so on a calendar from
+// before roles it leaves "role" out too.
+func TestLoginWithTokenOnACalendarWithoutRoles(t *testing.T) {
+	cal := newFakeCalendar(t)
+	older := strings.Replace(string(golden(t, "identity.json")), "  \"role\": \"admin\",\n", "", 1)
+	require.NotContains(t, older, "role")
+	serveIdentity(cal, older)
+	h := newHarness(t, cal.URL())
+	h.stdin = strings.NewReader(goodToken + "\n")
+
+	r := h.run("auth", "login", "--with-token")
+
+	require.Equal(t, 0, r.code, "stdout: %s\nstderr: %s", r.stdout, r.stderr)
+	env := decodeEnvelope(t, r.stdout)
+	require.Equal(t, "Logged in as Admin User (write)", env.Summary)
+	require.Equal(t, []string{"id", "name", "email_address", "permission", "time_zone"}, objectKeys(t, env.Data))
+	require.JSONEq(t, older, string(env.Data))
+}
+
 func TestLoginWithTokenInATerminalPrintsALine(t *testing.T) {
 	cal := newFakeCalendar(t)
 	h := newHarness(t, cal.URL())
@@ -892,6 +911,37 @@ func TestWhoamiCard(t *testing.T) {
 		"Permission  write\n"+
 		"Time zone   America/Chicago\n"+
 		"ID          ae6c10d0-0b13-554c-b976-a05d8a18f0cc\n", r.stdout)
+}
+
+// A calendar from before roles sends no role. whoami leaves it out, as
+// auth status does: no "role" key in JSON and no Role row on the card.
+// (TestWhoami, TestWhoamiMember, and TestWhoamiCard pin the role when it's
+// there.)
+func TestWhoamiOnACalendarWithoutRoles(t *testing.T) {
+	cal := newFakeCalendar(t)
+	older := strings.Replace(string(golden(t, "identity.json")), "  \"role\": \"admin\",\n", "", 1)
+	require.NotContains(t, older, "role")
+	serveIdentity(cal, older)
+	h := newHarness(t, cal.URL())
+	h.env["PCAL_TOKEN"] = goodToken
+
+	r := h.run("whoami")
+
+	require.Equal(t, 0, r.code, "stdout: %s", r.stdout)
+	data := decodeEnvelope(t, r.stdout).Data
+	require.Equal(t, []string{"id", "name", "email_address", "permission", "time_zone"}, objectKeys(t, data))
+	require.JSONEq(t, older, string(data))
+
+	h.outTTY = true
+	h.env["NO_COLOR"] = "1"
+	card := h.run("whoami")
+
+	require.Equal(t, 0, card.code, "stderr: %s", card.stderr)
+	require.Equal(t, "Name        Admin User\n"+
+		"Email       admin@example.com\n"+
+		"Permission  write\n"+
+		"Time zone   America/Chicago\n"+
+		"ID          ae6c10d0-0b13-554c-b976-a05d8a18f0cc\n", card.stdout)
 }
 
 func TestWhoamiNotLoggedIn(t *testing.T) {

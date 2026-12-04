@@ -105,9 +105,10 @@ type Identity struct {
 	Name         string `json:"name"`
 	EmailAddress string `json:"email_address"`
 	// Role is the owner's role, "admin" or "member" (identity.json; the
-	// calendar app's my/identities/show.json.jbuilder). Permission is the
-	// token's own.
-	Role       string `json:"role"`
+	// calendar app's my/identities/show.json.jbuilder). A calendar from
+	// before roles sends none, and then whoami and login --json leave the
+	// key out. Permission is the token's own.
+	Role       string `json:"role,omitempty"`
 	Permission string `json:"permission"`
 	TimeZone   string `json:"time_zone"`
 }
