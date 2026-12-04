@@ -25,6 +25,12 @@ pcal talks to the Promise Church calendar. People see tables. Scripts see a JSON
 - `rsvps delete` takes the RSVP's ID, not the person's name. `tokens revoke` takes the token's ID, not its description.
 - `--tag` takes tag names and resolves them to IDs.
 
+## Who you are
+
+`pcal whoami --json` returns `id`, `name`, `email_address`, `role`, `permission`, and `time_zone`. `role` is the person's (`admin` or `member`). `permission` is the token's (`read` or `write`). `pcal login --json` returns the same object.
+
+The website token is admin only. Check `permission` as well as `role` first, because the calendar checks the token's permission before the role. `website-token rotate` with a `read` token exits 4 with code `forbidden` and the message `token is read-only`, for an admin or a member. `pcal login` without `--read-only` fixes that part: an admin can then rotate. For a member, `website-token show` (with either permission) and `rotate` with a `write` token exit 4 with code `forbidden` and the message `the website token is admin only`. Do not retry that one or run `pcal login` again. The calendar's 403 body says `admin_only` there (older calendars say `forbidden`); pcal prints the same message for both. Any other command refused as admin only exits 4 with code `forbidden` and the message `only a calendar admin can do this`.
+
 ## Exit codes
 
 | Code | Meaning |

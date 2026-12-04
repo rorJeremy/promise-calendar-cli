@@ -28,6 +28,7 @@ var goldenTypes = map[string]func() any{
 	"api_token.json":               func() any { return new(WebsiteToken) },
 	"api_token_rotated.json":       func() any { return new(RotatedWebsiteToken) },
 	"cli_token.json":               func() any { return new(CLIToken) },
+	"error_admin_only.json":        func() any { return new(APIError) },
 	"error_forbidden.json":         func() any { return new(APIError) },
 	"error_invalid_date.json":      func() any { return new(APIError) },
 	"error_invalid_grant.json":     func() any { return new(APIError) },

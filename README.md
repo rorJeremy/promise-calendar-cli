@@ -60,11 +60,22 @@ The default calendar is `https://calendar.promisechurch.io`. Point at another on
 
 ## Recipes
 
-1. See who the token belongs to.
+1. See who the token belongs to, their role (`admin` or `member`), and whether the token can read or write.
 
    ```sh
    pcal whoami
    ```
+
+   ```text
+   Name        Admin User
+   Email       admin@example.com
+   Role        admin
+   Permission  write
+   Time zone   America/Chicago
+   ID          ae6c10d0-0b13-554c-b976-a05d8a18f0cc
+   ```
+
+   `--json` gives `id`, `name`, `email_address`, `role`, `permission`, and `time_zone`. `pcal login --json` prints the same object.
 
 2. List the next month of events.
 
@@ -124,6 +135,8 @@ The default calendar is `https://calendar.promisechurch.io`. Point at another on
     pcal website-token show
     pcal tokens list
     ```
+
+    `pcal whoami` shows your role and your token's permission, and both matter here. The calendar checks the permission first, so `rotate` with a read token exits 4 with `token is read-only`, for an admin or a member. `pcal login` without `--read-only` fixes that part. For a member, `website-token show`, and `rotate` with a write token, exit 4 with `the website token is admin only`. A new `pcal login` won't change that. The calendar answers `admin_only` there, and older calendars answer `forbidden`; pcal says the same for both.
 
 Dates accept `2026-11-07`, `today`, `tomorrow`, `sat`, and `next sun`. Times accept `6pm` and `18:30`. Both are interpreted in the calendar's time zone.
 

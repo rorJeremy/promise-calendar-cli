@@ -199,7 +199,7 @@ func TestSuccessBodyThatIsNotJSON(t *testing.T) {
 
 // TestStatusErrors pins the exit code and hint for every status, decided
 // by status alone. The body's error string is shown, and only words the
-// message and hint for read_only_token.
+// message for read_only_token (with its own hint) and admin_only.
 func TestStatusErrors(t *testing.T) {
 	const serverHint = "The calendar had a problem. Try again later, or report it."
 	// Every other 403 is the person's role (docs/api.md → Errors), which a
@@ -220,7 +220,19 @@ func TestStatusErrors(t *testing.T) {
 		{"400 from Rails", 400, `{"status":400,"error":"Bad Request"}`, nil, output.CodeInvalidInput, 1, "Bad Request", ""},
 		{"401", 401, `{"error":"unauthorized"}`, map[string]string{"WWW-Authenticate": `Token realm="Application"`}, output.CodeAuth, 3, "unauthorized", "Run `pcal login`."},
 		{"403 read-only token", 403, `{"error":"read_only_token"}`, nil, output.CodeForbidden, 4, "token is read-only", "Run `pcal login` (without --read-only) for a token that can make changes."},
-		{"403 for the person's role", 403, `{"error":"forbidden"}`, nil, output.CodeForbidden, 4, "forbidden", forbiddenHint},
+		// The calendar's admin_only (error_admin_only.json) is worded; the
+		// code and exit stay those of every 403.
+		{"403 admin only", 403, string(readGolden(t, "error_admin_only.json")), nil, output.CodeForbidden, 4, "only a calendar admin can do this", forbiddenHint},
+		// Only the exact string: anything else falls back to the body.
+		{"403 admin only, another case", 403, `{"error":"Admin_Only"}`, nil, output.CodeForbidden, 4, "Admin_Only", forbiddenHint},
+		{"403 admin only, a longer string", 403, `{"error":"admin_only_token"}`, nil, output.CodeForbidden, 4, "admin_only_token", forbiddenHint},
+		{"403 admin only, a shorter string", 403, `{"error":"admin"}`, nil, output.CodeForbidden, 4, "admin", forbiddenHint},
+		// Older calendars answer forbidden for admin-only actions too.
+		{"403 for the person's role", 403, string(readGolden(t, "error_forbidden.json")), nil, output.CodeForbidden, 4, "forbidden", forbiddenHint},
+		{"403 with an unknown string", 403, `{"error":"nope"}`, nil, output.CodeForbidden, 4, "nope", forbiddenHint},
+		// admin_only words only a 403.
+		{"401 that says admin_only", 401, `{"error":"admin_only"}`, nil, output.CodeAuth, 3, "admin_only", "Run `pcal login`."},
+		{"404 that says admin_only", 404, `{"error":"admin_only"}`, nil, output.CodeNotFound, 2, "admin_only", ""},
 		{"403 from a proxy, not JSON", 403, "<html><body>403 Forbidden</body></html>", nil, output.CodeForbidden, 4, "Forbidden", forbiddenHint},
 		{"404 from the app", 404, `{"error":"not_found"}`, nil, output.CodeNotFound, 2, "not_found", ""},
 		{"404 from Rails (no such route)", 404, `{"status":404,"error":"Not Found"}`, nil, output.CodeNotFound, 2, "Not Found", ""},

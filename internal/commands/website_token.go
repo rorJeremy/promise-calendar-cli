@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"errors"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -17,6 +18,29 @@ var errRotateCanceled = &output.Error{
 var errRotateTerminated = &output.Error{
 	Code:    output.CodeTerminated,
 	Message: "Canceled. The website token wasn't changed.",
+}
+
+// readOnlyMessage is the client's message for read_only_token, the one 403
+// on the website token that isn't about the person's role.
+const readOnlyMessage = "token is read-only"
+
+// adminOnly words a 403 from /api_token: the website token is admin only
+// (the calendar app's ApiTokenPolicy), so any 403 there but read_only_token
+// is a member's. The calendar says admin_only, older calendars forbidden,
+// and a proxy may send another body or none, so it's picked by status and
+// all of them say the same. Exit 4 and the code "forbidden" are unchanged;
+// any other error is returned as is.
+func adminOnly(err error) error {
+	var e *output.Error
+	if !errors.As(err, &e) || e.Code != output.CodeForbidden || e.Message == readOnlyMessage {
+		return err
+	}
+	return &output.Error{
+		Code:    output.CodeForbidden,
+		Message: "the website token is admin only",
+		Hint:    "Ask a calendar admin to show or rotate it. `pcal login` won't change that.",
+		Cause:   err,
+	}
 }
 
 // rotation is the data of a rotate the person declined.
@@ -96,7 +120,7 @@ func newWebsiteTokenRotateCmd(a *app) *cobra.Command {
 			}
 			var created client.RotatedWebsiteToken
 			if err := s.client.Post(cmd.Context(), "/api_token", nil, &created); err != nil {
-				return err
+				return adminOnly(err)
 			}
 			a.warnf("Update the church website now. The old token stopped working.")
 			return a.printer.Print(output.Result{
@@ -111,7 +135,7 @@ func newWebsiteTokenRotateCmd(a *app) *cobra.Command {
 func (a *app) fetchWebsiteToken(cmd *cobra.Command, s *session) (client.WebsiteToken, error) {
 	var token client.WebsiteToken
 	if err := s.client.Get(cmd.Context(), "/api_token", nil, &token); err != nil {
-		return client.WebsiteToken{}, err
+		return client.WebsiteToken{}, adminOnly(err)
 	}
 	return token, nil
 }

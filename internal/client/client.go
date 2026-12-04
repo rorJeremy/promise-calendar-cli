@@ -213,8 +213,9 @@ func (c *Client) networkError(err error, method, target string, timeout time.Dur
 
 // errorFor maps a non-2xx response to an error. The exit code depends on
 // the status alone (docs/api.md → Errors: "Clients decide by HTTP status").
-// The body's error string is the message, worded only for read_only_token,
-// which also gets its own hint instead of the role hint every other 403 gets.
+// The body's error string is the message, worded only for a 403's
+// read_only_token, which also gets its own hint instead of the role hint
+// every other 403 gets, and admin_only.
 func errorFor(status int, header http.Header, body []byte) *output.Error {
 	if status == http.StatusUnprocessableEntity {
 		return validationError(body)
@@ -250,9 +251,13 @@ func errorFor(status int, header http.Header, body []byte) *output.Error {
 				Hint:    "Run `pcal login` (without --read-only) for a token that can make changes.",
 			}
 		}
-		// The app's only other 403 is "forbidden": the person's role doesn't
-		// allow this (docs/api.md → Errors). Roles are read on every request,
-		// so a new token wouldn't help.
+		// Every other 403 is the person's role (docs/api.md → Errors): the
+		// app says admin_only when only an admin may, and forbidden for any
+		// other denial (older calendars say forbidden for both). Roles are
+		// read on every request, so a new token wouldn't help.
+		if message == "admin_only" {
+			message = "only a calendar admin can do this"
+		}
 		return &output.Error{
 			Code:    output.CodeForbidden,
 			Message: message,

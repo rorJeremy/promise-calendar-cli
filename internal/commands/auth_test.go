@@ -66,6 +66,7 @@ func TestLoginWithTokenFromAPipe(t *testing.T) {
 	env := decodeEnvelope(t, r.stdout)
 	require.Equal(t, "Logged in as Admin User (write)", env.Summary)
 	require.JSONEq(t, string(golden(t, "identity.json")), string(env.Data))
+	require.Equal(t, objectKeys(t, golden(t, "identity.json")), objectKeys(t, env.Data))
 	require.Empty(t, r.stderr)
 
 	// Checked with the server before it was stored.
@@ -709,8 +710,57 @@ func TestWhoami(t *testing.T) {
 	r := h.run("whoami")
 
 	require.Equal(t, 0, r.code, "stdout: %s", r.stdout)
-	require.JSONEq(t, string(golden(t, "identity.json")), string(decodeEnvelope(t, r.stdout).Data))
+	data := decodeEnvelope(t, r.stdout).Data
+	require.JSONEq(t, string(golden(t, "identity.json")), string(data))
+	// The keys come in the server's order: role between email_address and
+	// permission.
+	require.Equal(t, []string{"id", "name", "email_address", "role", "permission", "time_zone"}, objectKeys(t, data))
 	require.Equal(t, "America/Chicago", h.savedConfig().TimeZone)
+}
+
+// objectKeys returns a JSON object's keys in the order they appear.
+func objectKeys(t *testing.T, data []byte) []string {
+	t.Helper()
+	dec := json.NewDecoder(strings.NewReader(string(data)))
+	tok, err := dec.Token()
+	require.NoError(t, err)
+	require.Equal(t, json.Delim('{'), tok)
+	var keys []string
+	for dec.More() {
+		tok, err := dec.Token()
+		require.NoError(t, err)
+		keys = append(keys, tok.(string))
+		var skip json.RawMessage
+		require.NoError(t, dec.Decode(&skip))
+	}
+	return keys
+}
+
+// A member's token gets role "member", shown as is, in JSON and on the
+// card, next to the token's own permission.
+func TestWhoamiMember(t *testing.T) {
+	cal := newFakeCalendar(t)
+	member := strings.NewReplacer(`"role": "admin"`, `"role": "member"`, `"permission": "write"`, `"permission": "read"`).
+		Replace(string(golden(t, "identity.json")))
+	require.Contains(t, member, `"role": "member"`)
+	cal.route("GET /my/identity", cal.withToken([]string{goodToken}, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(member))
+	}))
+	h := newHarness(t, cal.URL())
+	h.env["PCAL_TOKEN"] = goodToken
+
+	r := h.run("whoami")
+
+	require.Equal(t, 0, r.code, "stdout: %s", r.stdout)
+	require.JSONEq(t, member, string(decodeEnvelope(t, r.stdout).Data))
+
+	h.outTTY = true
+	h.env["NO_COLOR"] = "1"
+	card := h.run("whoami")
+
+	require.Equal(t, 0, card.code, "stderr: %s", card.stderr)
+	require.Contains(t, card.stdout, "Role        member\nPermission  read\n")
 }
 
 func TestWhoamiCard(t *testing.T) {
@@ -725,6 +775,7 @@ func TestWhoamiCard(t *testing.T) {
 	require.Equal(t, 0, r.code, "stderr: %s", r.stderr)
 	require.Equal(t, "Name        Admin User\n"+
 		"Email       admin@example.com\n"+
+		"Role        admin\n"+
 		"Permission  write\n"+
 		"Time zone   America/Chicago\n"+
 		"ID          ae6c10d0-0b13-554c-b976-a05d8a18f0cc\n", r.stdout)

@@ -98,13 +98,18 @@ type RSVP struct {
 }
 
 // Identity is GET /my/identity (identity.json): who the token belongs to,
-// what it may do ("read" or "write"), and the calendar's time zone.
+// their role, what the token may do ("read" or "write"), and the calendar's
+// time zone.
 type Identity struct {
 	ID           string `json:"id"`
 	Name         string `json:"name"`
 	EmailAddress string `json:"email_address"`
-	Permission   string `json:"permission"`
-	TimeZone     string `json:"time_zone"`
+	// Role is the owner's role, "admin" or "member" (identity.json; the
+	// calendar app's my/identities/show.json.jbuilder). Permission is the
+	// token's own.
+	Role       string `json:"role"`
+	Permission string `json:"permission"`
+	TimeZone   string `json:"time_zone"`
 }
 
 // AccessToken is one of your personal access tokens (access_tokens.json).
@@ -144,7 +149,8 @@ type CLIToken struct {
 // APIError is the body of most error responses, e.g. {"error":"not_found"}
 // (the error_*.json golden files with an "error" key). Rails' own errors
 // add a "status" member, which lenient decoding ignores. Show the string;
-// never branch on it, except to word read_only_token and pick its hint.
+// never branch on it, except to word read_only_token (and pick its hint)
+// and admin_only.
 type APIError struct {
 	Error string `json:"error"`
 }
