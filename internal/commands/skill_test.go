@@ -44,6 +44,24 @@ func TestReadmeAndSkillQualifyTheAdminOnlyMessage(t *testing.T) {
 	require.NotContains(t, readme, "For a member, `website-token show` and `rotate` exit 4")
 }
 
+// The calendar's 403 body says admin_only for an admin-only refusal, and
+// older calendars say forbidden. pcal prints "the website token is admin
+// only" for both on the website token, and the client words admin_only as
+// "only a calendar admin can do this" everywhere else. The README and the
+// skill must name both codes and say pcal treats them the same.
+func TestReadmeAndSkillDescribeTheAdminOnlyCode(t *testing.T) {
+	skill := string(skills.Skill)
+	require.Contains(t, skill, "The calendar's 403 body says `admin_only` there (older calendars say `forbidden`); pcal prints the same message for both.")
+	require.Contains(t, skill, "Any other command refused as admin only exits 4 with code `forbidden` and the message `only a calendar admin can do this`.")
+
+	_, file, _, ok := runtime.Caller(0)
+	require.True(t, ok)
+	body, err := os.ReadFile(filepath.Join(filepath.Dir(file), "..", "..", "README.md"))
+	require.NoError(t, err)
+	readme := string(body)
+	require.Contains(t, readme, "The calendar answers `admin_only` there, and older calendars answer `forbidden`; pcal says the same for both.")
+}
+
 // auth status shows the role from the same live /my/identity call as
 // whoami, and leaves it out for a calendar from before roles. The README
 // and the skill must say so, with the JSON keys in their real order.
