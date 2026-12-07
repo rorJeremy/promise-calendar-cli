@@ -1,6 +1,8 @@
 package commands
 
 import (
+	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -46,13 +48,23 @@ func TestReadmeAndSkillQualifyTheAdminOnlyMessage(t *testing.T) {
 
 // The calendar's 403 body says admin_only for an admin-only refusal, and
 // older calendars say forbidden. pcal prints "the website token is admin
-// only" for both on the website token, and the client words admin_only as
-// "only a calendar admin can do this" everywhere else. The README and the
-// skill must name both codes and say pcal treats them the same.
+// only" for both on the website token, so the README and the skill say
+// pcal treats them the same there. Any other command differs: the client
+// words admin_only as "only a calendar admin can do this", but an older
+// calendar's forbidden stays "forbidden" (client.go errorFor). The skill's
+// sentence is built from what pcal prints for each body, and no other
+// sentence may claim the same message for older calendars.
 func TestReadmeAndSkillDescribeTheAdminOnlyCode(t *testing.T) {
 	skill := string(skills.Skill)
 	require.Contains(t, skill, "The calendar's 403 body says `admin_only` there (older calendars say `forbidden`); pcal prints the same message for both.")
-	require.Contains(t, skill, "Any other command refused as admin only exits 4 with code `forbidden` and the message `only a calendar admin can do this`.")
+
+	adminOnly := otherCommandRefusal(t, "error_admin_only.json").Error
+	older := otherCommandRefusal(t, "error_forbidden.json").Error
+	require.Equal(t, adminOnly.Code, older.Code)
+	require.NotEqual(t, adminOnly.Message, older.Message)
+	require.Contains(t, skill, fmt.Sprintf(
+		"Any other command refused as admin only exits 4 with code `%s`: the message is `%s` when the calendar answers `admin_only`, but an older calendar's `forbidden` stays `%s`.",
+		adminOnly.Code, adminOnly.Message, older.Message))
 
 	_, file, _, ok := runtime.Caller(0)
 	require.True(t, ok)
@@ -60,6 +72,38 @@ func TestReadmeAndSkillDescribeTheAdminOnlyCode(t *testing.T) {
 	require.NoError(t, err)
 	readme := string(body)
 	require.Contains(t, readme, "The calendar answers `admin_only` there, and older calendars answer `forbidden`; pcal says the same for both.")
+
+	// Only these sentences may talk about older calendars or one message
+	// for both bodies, so a claim that every command prints the same
+	// message for an older calendar can't come back in another sentence.
+	allowed := []string{
+		"The calendar's 403 body says `admin_only` there (older calendars say `forbidden`); pcal prints the same message for both",
+		"Any other command refused as admin only exits 4 with code `forbidden`: the message is `only a calendar admin can do this` when the calendar answers `admin_only`, but an older calendar's `forbidden` stays `forbidden`",
+		"The calendar answers `admin_only` there, and older calendars answer `forbidden`; pcal says the same for both",
+	}
+	for name, text := range map[string]string{"SKILL.md": skill, "README.md": readme} {
+		for _, sentence := range strings.Split(strings.ReplaceAll(text, "\n", " "), ". ") {
+			sentence = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(sentence), "."))
+			lower := strings.ToLower(sentence)
+			if strings.Contains(lower, "older calendar") || strings.Contains(lower, "same message") || strings.Contains(lower, "same for both") {
+				require.Contains(t, allowed, sentence, "%s: a sentence about older calendars or one message for both", name)
+			}
+		}
+	}
+}
+
+// otherCommandRefusal runs `pcal tags create` against a calendar that
+// answers 403 with the golden body, and returns the error pcal prints.
+func otherCommandRefusal(t *testing.T, body string) errorEnvelope {
+	t.Helper()
+	cal := newFakeCalendar(t)
+	installTags(t, cal, golden(t, "tags.json"))
+	cal.route("POST /tags", cal.withToken([]string{goodToken}, func(w http.ResponseWriter, _ *http.Request) {
+		cal.serve(w, http.StatusForbidden, body)
+	}))
+	r := tagsHarness(t, cal).run("tags", "create", "Missions")
+	require.Equal(t, 4, r.code, r.stdout)
+	return decodeError(t, r.stdout)
 }
 
 // auth status shows the role from the same live /my/identity call as
