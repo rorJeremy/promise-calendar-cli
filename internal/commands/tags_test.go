@@ -656,7 +656,7 @@ func TestTagsDeleteDrawn(t *testing.T) {
 
 // Esc on the accessible line cancels the delete: exit 130, the
 // confirmation's own sentence, no envelope, and no DELETE. Enter, Ctrl-D,
-// y, and n are covered above and stay as they are (Jeremy's Phase 9 review).
+// y, and n are covered above and stay as they are (Jeremy's decision).
 func TestTagsDeleteAccessibleEscCancels(t *testing.T) {
 	tests := []struct {
 		name string
