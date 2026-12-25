@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"net/http"
 	"strings"
 	"testing"
 
@@ -32,30 +33,60 @@ func everyCommand(t *testing.T) map[*cobra.Command][]string {
 	return found
 }
 
-// A token typed as an argument is in the shell's history already. No error
-// repeats it into logs and scrollback too, whatever the command and however
-// many words follow it.
-func TestNoCommandRepeatsATokenTypedAsAnArgument(t *testing.T) {
+// everyList makes cal answer each list a command looks a name up in, so an
+// unknown name gets as far as "no event", "no tag", or "no token".
+func everyList(t *testing.T, cal *fakeCalendar) {
+	t.Helper()
+	installEvents(t, cal, golden(t, "events.json"))
+	installTags(t, cal, golden(t, "tags.json"))
+	for path, body := range map[string]string{
+		"GET /my/access_tokens":                    "access_tokens.json",
+		"GET /events/" + worshipNightID + "/rsvps": "rsvps.json",
+	} {
+		cal.route(path, cal.withToken([]string{goodToken}, func(w http.ResponseWriter, _ *http.Request) {
+			cal.serve(w, http.StatusOK, body)
+		}))
+	}
+}
+
+// A token typed on the command line is in the shell's history already. No
+// error repeats it into logs and scrollback too, whatever the command, and
+// whether it was typed as an argument, a flag's value, or a flag.
+func TestNoErrorRepeatsATokenTypedOnTheCommandLine(t *testing.T) {
 	const secret = "pcal_secret"
-	for _, words := range everyCommand(t) {
-		for _, count := range []int{1, 2, 3} {
-			args := append([]string(nil), words...)
-			for range count {
-				args = append(args, secret)
+	failed := 0
+	for cmd, words := range everyCommand(t) {
+		lines := [][]string{
+			{secret}, {secret, secret}, {secret, secret, secret},
+			{"--yes", secret}, {"--yes", worshipNightID, secret},
+			{"--" + secret}, {"--" + secret + "=1"},
+		}
+		addFlag := func(f *pflag.Flag) {
+			line := []string{"--" + f.Name + "=" + secret}
+			for range strings.Fields(cmd.Use)[1:] {
+				line = append(line, worshipNightID)
 			}
+			lines = append(lines, line)
+		}
+		cmd.LocalFlags().VisitAll(addFlag)
+		cmd.Root().PersistentFlags().VisitAll(addFlag)
+		for _, line := range lines {
+			args := append(append([]string(nil), words...), line...)
 			t.Run(strings.Join(args, " "), func(t *testing.T) {
 				t.Setenv("HOME", t.TempDir())
 				cal := newFakeCalendar(t)
+				everyList(t, cal)
 				h := newHarness(t, cal.URL())
 				h.env["PCAL_TOKEN"] = goodToken
 
-				r := h.run(args...)
-
-				require.NotZero(t, r.code, "stdout: %s", r.stdout)
-				require.NotContains(t, r.stdout+r.stderr, secret)
+				if r := h.run(args...); r.code != 0 {
+					failed++
+					require.NotContains(t, r.stdout+r.stderr, secret)
+				}
 			})
 		}
 	}
+	require.Greater(t, failed, 300, "too few of these failed to prove anything")
 }
 
 // A script can't delete, revoke, or rotate something by forgetting --yes:

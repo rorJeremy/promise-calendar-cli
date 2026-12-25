@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
 	"strings"
 	"time"
 
@@ -144,6 +145,7 @@ func execute(a *app, root *cobra.Command, args []string) int {
 		// flag, the wrong arguments, or a missing required flag.
 		e = &output.Error{Code: output.CodeUsage, Message: err.Error(), Cause: err}
 	}
+	e = withoutTokens(e)
 	if e.Code == output.CodeInterrupted || e.Code == output.CodeTerminated {
 		// Canceling isn't a failure: one line on stderr, below whatever
 		// prompt was showing, and never the envelope (as basecamp-cli's
@@ -161,6 +163,19 @@ func execute(a *app, root *cobra.Command, args []string) int {
 		e = &withHint
 	}
 	return a.errorPrinter().PrintError(e)
+}
+
+// tokenLike matches a pcal token, or the start of one, inside a longer text.
+var tokenLike = regexp.MustCompile(`pcal_[0-9A-Za-z_-]+`)
+
+// withoutTokens returns e with anything that looks like a token cut from its
+// message and hint. pflag, net/url, gojq, and others quote what was typed, so
+// this is done once, where every error goes through, and not by each command.
+func withoutTokens(e *output.Error) *output.Error {
+	clean := *e
+	clean.Message = tokenLike.ReplaceAllString(e.Message, "pcal_…")
+	clean.Hint = tokenLike.ReplaceAllString(e.Hint, "pcal_…")
+	return &clean
 }
 
 // helpHint returns "Run `<command> --help` for usage." for cmd, the
