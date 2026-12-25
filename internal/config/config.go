@@ -33,8 +33,8 @@ type Config struct {
 }
 
 // Dir returns pcal's config directory: $XDG_CONFIG_HOME/pcal when that's an
-// absolute path, otherwise ~/.config/pcal, on macOS too (the design keeps
-// one location everywhere, so this isn't os.UserConfigDir).
+// absolute path, otherwise ~/.config/pcal, on macOS too: there's one
+// location everywhere, so this isn't os.UserConfigDir.
 func Dir(getenv func(string) string) (string, error) {
 	// The XDG spec says to ignore a relative path.
 	if xdg := getenv("XDG_CONFIG_HOME"); filepath.IsAbs(xdg) {

@@ -228,8 +228,7 @@ func (a *app) now() time.Time {
 
 // prompter returns a Prompter that reads stdin and draws on stderr. Its
 // prompts are plain when pcal's output is unstyled (NO_COLOR, CLICOLOR=0,
-// TERM=dumb; see colorDisabled), as the design's Output section says
-// (Jeremy's Gate 3c decision).
+// TERM=dumb; see colorDisabled).
 func (a *app) prompter() prompt.Prompter {
 	return prompt.New(a.streams.In, a.streams.Err, a.getenv, a.outputOptions().NoColor).WithProgramOptions(a.promptOptions...)
 }

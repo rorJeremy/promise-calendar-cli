@@ -618,8 +618,7 @@ func TestHeadlessDetectionUsesTheOS(t *testing.T) {
 	require.True(t, strings.HasPrefix(r.stderr, "Not opening a browser here (no display)."), r.stderr)
 }
 
-// Text that isn't the address gets one more try (the plan's "re-prompt
-// once").
+// Text that isn't the address gets one more try.
 func TestPasteLoginTriesTwice(t *testing.T) {
 	cal := newFakeCalendar(t)
 	h := newHarness(t, cal.URL())
