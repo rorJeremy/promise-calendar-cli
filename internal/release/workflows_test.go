@@ -14,13 +14,14 @@ import (
 )
 
 type workflow struct {
-	On          map[string]any    `yaml:"on"`
+	On          yaml.Node         `yaml:"on"`
 	Permissions map[string]string `yaml:"permissions"`
 	Env         map[string]string `yaml:"env"`
 	Jobs        map[string]job    `yaml:"jobs"`
 }
 
 type job struct {
+	Uses            string            `yaml:"uses"`
 	If              string            `yaml:"if"`
 	ContinueOnError any               `yaml:"continue-on-error"`
 	Permissions     map[string]string `yaml:"permissions"`
@@ -33,18 +34,23 @@ type step struct {
 	ContinueOnError any               `yaml:"continue-on-error"`
 	Uses            string            `yaml:"uses"`
 	Run             string            `yaml:"run"`
+	Shell           string            `yaml:"shell"`
 	With            map[string]string `yaml:"with"`
 }
 
 // gates returns the make and goreleaser commands j runs, in order, without
-// "mise exec -- ". A step that may be skipped, or may fail without failing the
-// job, isn't a gate.
+// "mise exec -- ". A step that may be skipped, may fail without failing the
+// job, or runs in some other shell isn't a gate.
 func (j job) gates() []string {
+	mayFail := func(setting any) bool { return setting != nil && setting != false }
+	if j.If != "" || mayFail(j.ContinueOnError) {
+		return nil
+	}
 	var commands []string
 	for _, step := range j.Steps {
 		command := strings.TrimPrefix(strings.TrimSpace(step.Run), "mise exec -- ")
 		isGate := strings.HasPrefix(command, "make ") || strings.HasPrefix(command, "goreleaser ")
-		if isGate && step.If == "" && step.ContinueOnError == nil && j.If == "" && j.ContinueOnError == nil {
+		if isGate && step.If == "" && step.Shell == "" && !mayFail(step.ContinueOnError) {
 			commands = append(commands, command)
 		}
 	}
@@ -69,7 +75,7 @@ func TestWorkflowRules(t *testing.T) {
 	pinned := regexp.MustCompile(`^([\w./-]+)@([0-9a-f]{40})$`)
 	allowed := []string{"actions/checkout", "jdx/mise-action"}
 	commits := map[string]string{}
-	paths, err := filepath.Glob("../../.github/workflows/*.yml")
+	paths, err := filepath.Glob("../../.github/workflows/*.y*ml")
 	if err != nil || len(paths) < 2 {
 		t.Fatalf("workflows: %v, %v", paths, err)
 	}
@@ -81,6 +87,9 @@ func TestWorkflowRules(t *testing.T) {
 			t.Errorf("%s: want `permissions: {}` at the top, and a job's own where it needs one", name)
 		}
 		for id, job := range w.Jobs {
+			if job.Uses != "" && !pinned.MatchString(job.Uses) {
+				t.Errorf("%s: job %s: %s isn't pinned to a commit", name, id, job.Uses)
+			}
 			for _, key := range []string{"MISE_LOCKED", "PCAL_NO_KEYRING"} {
 				value, ok := job.Env[key]
 				if !ok {
@@ -119,10 +128,26 @@ func TestWorkflowRules(t *testing.T) {
 	}
 }
 
-// CI runs make check, and nothing lets it fail quietly.
+// CI runs make check on every pull request and every push to main, in a step
+// that fails the job when it fails.
 func TestCIRunsMakeCheck(t *testing.T) {
 	var w workflow
 	readYAML(t, ".github/workflows/test.yml", &w)
+	var on struct {
+		Push struct {
+			Branches []string `yaml:"branches"`
+		} `yaml:"push"`
+	}
+	if err := w.On.Decode(&on); err != nil {
+		t.Fatal(err)
+	}
+	var triggers map[string]any
+	if err := w.On.Decode(&triggers); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := triggers["pull_request"]; !ok || triggers["pull_request"] != nil || !slices.Contains(on.Push.Branches, "main") {
+		t.Errorf("test.yml should run on every pull request and on pushes to main, not %v", triggers)
+	}
 	if got := w.Jobs["check"].gates(); !slices.Equal(got, []string{"make check"}) {
 		t.Errorf("test.yml's check job is gated by %q, want make check", got)
 	}
@@ -133,8 +158,12 @@ func TestCIRunsMakeCheck(t *testing.T) {
 func TestReleaseWorkflow(t *testing.T) {
 	var w workflow
 	readYAML(t, ".github/workflows/release.yml", &w)
-	if want := map[string]any{"push": map[string]any{"tags": []any{"v*"}}}; !reflect.DeepEqual(w.On, want) {
-		t.Errorf("release.yml should run on v* tags only, not %v", w.On)
+	var on map[string]any
+	if err := w.On.Decode(&on); err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string]any{"push": map[string]any{"tags": []any{"v*"}}}; !reflect.DeepEqual(on, want) {
+		t.Errorf("release.yml should run on v* tags only, not %v", on)
 	}
 	for _, step := range w.Jobs["release"].Steps {
 		if strings.HasPrefix(step.Uses, "jdx/mise-action@") && step.With["cache"] != "false" {
@@ -188,11 +217,12 @@ func TestGoReleaserFailsClosed(t *testing.T) {
 			continue
 		}
 		for script, want := range map[string]bool{
-			"echo 1.2.3; echo abc123; echo 2026-12-24":  true,
-			"echo dev; echo abc123; echo 2026-12-24":    false,
-			"echo 1.2.3; echo none; echo 2026-12-24":    false,
-			"echo 1.2.3; echo abc123; echo unknown":     false,
-			"echo 1.2.3; echo abc123; echo now; exit 1": false,
+			"echo 1.2.3; echo abc123; echo 2026-12-24":                             true,
+			"echo dev; echo abc123; echo 2026-12-24":                               false,
+			"echo 0.0.0-20261224050607-abcdef123456; echo abc123; echo 2026-12-24": false,
+			"echo 1.2.3; echo none; echo 2026-12-24":                               false,
+			"echo 1.2.3; echo abc123; echo unknown":                                false,
+			"echo 1.2.3; echo abc123; echo now; exit 1":                            false,
 		} {
 			if out, ok := runHook(t, build.Hooks.Post[0].Cmd, "pcal", script); ok != want {
 				t.Errorf("builds[%d] version hook, when pcal runs %q: passed is %t, want %t\n%s", i, script, ok, want, out)

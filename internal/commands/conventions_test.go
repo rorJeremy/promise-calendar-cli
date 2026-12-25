@@ -114,7 +114,7 @@ func TestDestructiveCommandsRefuseBeforeAnyRequest(t *testing.T) {
 	destructive := map[string]bool{"delete": true, "revoke": true, "rotate": true}
 	safe := map[string]bool{
 		"add": true, "completion": true, "create": true, "install": true, "list": true, "login": true, "logout": true,
-		"off": true, "on": true, "publish": true, "rm": true, "set": true, "show": true, "status": true,
+		"off": true, "on": true, "publish": true, "set": true, "show": true, "status": true,
 		"unpublish": true, "update": true, "version": true, "whoami": true,
 	}
 	checked := 0
@@ -122,8 +122,10 @@ func TestDestructiveCommandsRefuseBeforeAnyRequest(t *testing.T) {
 		if cmd.HasSubCommands() {
 			continue
 		}
-		require.True(t, destructive[cmd.Name()] || safe[cmd.Name()],
-			"%s: a new verb. If it destroys something, it asks first and goes in destructive; otherwise it goes in safe", strings.Join(words, " "))
+		path := strings.Join(words, " ")
+		// An image can be set again, so taking one off an event doesn't ask.
+		require.True(t, destructive[cmd.Name()] || safe[cmd.Name()] || path == "events image rm",
+			"%s: a new verb. If it destroys something, it asks first and goes in destructive; otherwise it goes in safe", path)
 		if !destructive[cmd.Name()] {
 			continue
 		}

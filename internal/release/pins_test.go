@@ -21,12 +21,21 @@ func readRepoFile(t *testing.T, name string) string {
 // breaks it, and so does one locked for only the computer it was bumped on.
 func TestEveryToolIsLockedForEveryPlatform(t *testing.T) {
 	lock := readRepoFile(t, "mise.lock")
-	_, tools, _ := strings.Cut(readRepoFile(t, "mise.toml"), "[tools]")
-	pins := regexp.MustCompile(`(?m)^([\w-]+) = "([^"]+)"`).FindAllStringSubmatch(tools, -1)
-	if len(pins) < 3 {
-		t.Fatalf("mise.toml's tools: %q", pins)
-	}
-	for _, pin := range pins {
+	_, tools, _ := strings.Cut(readRepoFile(t, "mise.toml"), "[tools]\n")
+	tools, _, _ = strings.Cut(tools, "\n[")
+	// name = "1.2.3" or "github:owner/name" = { version = "1.2.3", … }
+	line := regexp.MustCompile(`^("[^"]+"|[\w-]+) = (?:\{.*\bversion = )?"([^"]+)"`)
+	checked := 0
+	for _, text := range strings.Split(tools, "\n") {
+		if text == "" || strings.HasPrefix(text, "#") {
+			continue
+		}
+		pin := line.FindStringSubmatch(text)
+		if pin == nil {
+			t.Errorf("mise.toml: this test can't read %q", text)
+			continue
+		}
+		checked++
 		if !strings.Contains(lock, "[[tools."+pin[1]+"]]\nversion = \""+pin[2]+"\"\n") {
 			t.Errorf("mise.lock doesn't have %s %s; run `mise lock` and commit both files", pin[1], pin[2])
 		}
@@ -35,6 +44,9 @@ func TestEveryToolIsLockedForEveryPlatform(t *testing.T) {
 				t.Errorf("mise.lock has no %s for %s; run `mise lock --platform linux-x64,linux-arm64,macos-x64,macos-arm64`", pin[1], platform)
 			}
 		}
+	}
+	if checked < 3 {
+		t.Errorf("mise.toml has %d tools, want go, golangci-lint, and goreleaser at least", checked)
 	}
 }
 

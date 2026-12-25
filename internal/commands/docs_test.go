@@ -16,8 +16,9 @@ import (
 )
 
 // These check what the README and the embedded skill say about commands,
-// flags, exit codes, and JSON keys against the real ones. They don't require
-// either to say any particular thing. Nothing checks the rest of the prose.
+// flags, exit codes, and JSON keys against the real ones. The README has to
+// keep its exit code table and its two lists of JSON keys. Nothing checks the
+// rest of the prose here.
 
 // userDocs returns the docs that ship to people and agents, by name.
 func userDocs(t *testing.T) map[string]string {
