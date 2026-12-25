@@ -15,27 +15,11 @@ import (
 	"github.com/rorJeremy/promise-calendar-cli/skills"
 )
 
-// The skill is embedded, so this pins the sentence an agent reads.
-// With --json the error envelope goes to stdout. A human terminal or
-// --csv writes the error to stderr (Gate 4c, G4b-F5).
-func TestSkillSaysWhereTheErrorGoes(t *testing.T) {
-	text := string(skills.Skill)
-	require.Contains(t, text, "With `--json`, the error envelope goes to stdout. A human terminal or `--csv` writes the error to stderr.")
-	require.Contains(t, text, "Exits 130 and 143 print one line on stderr and no envelope.")
-	require.NotContains(t, text, "A non-zero exit still has the error envelope on stdout, except 130 and 143")
-}
-
 // The calendar checks a token's permission before the person's role, so
 // a read token on `website-token rotate` gets "token is read-only" (fixed
-// by `pcal login`), even for a member. The README and the skill must not
+// by `pcal login`), even for a member. The README must not
 // say every member gets "admin only" or that logging in never helps.
-func TestReadmeAndSkillQualifyTheAdminOnlyMessage(t *testing.T) {
-	skill := string(skills.Skill)
-	require.Contains(t, skill, "Check `permission` as well as `role` first, because the calendar checks the token's permission before the role.")
-	require.Contains(t, skill, "`website-token rotate` with a `read` token exits 4 with code `forbidden` and the message `token is read-only`, for an admin or a member. `pcal login` without `--read-only` fixes that part")
-	require.Contains(t, skill, "For a member, `website-token show` (with either permission) and `rotate` with a `write` token exit 4 with code `forbidden` and the message `the website token is admin only`.")
-	require.NotContains(t, skill, "For a member, `website-token show` and `rotate` exit 4")
-
+func TestReadmeQualifiesTheAdminOnlyMessage(t *testing.T) {
 	_, file, _, ok := runtime.Caller(0)
 	require.True(t, ok)
 	body, err := os.ReadFile(filepath.Join(filepath.Dir(file), "..", "..", "README.md"))
@@ -49,23 +33,16 @@ func TestReadmeAndSkillQualifyTheAdminOnlyMessage(t *testing.T) {
 
 // The calendar's 403 body says admin_only for an admin-only refusal, and
 // older calendars say forbidden. pcal prints "the website token is admin
-// only" for both on the website token, so the README and the skill say
+// only" for both on the website token, so the README says
 // pcal treats them the same there. Any other command differs: the client
 // words admin_only as "only a calendar admin can do this", but an older
-// calendar's forbidden stays "forbidden" (client.go errorFor). The skill's
-// sentence is built from what pcal prints for each body, and no other
-// sentence may claim the same message for older calendars.
+// calendar's forbidden stays "forbidden" (client.go errorFor). Neither the
+// README nor the skill may claim anything else about a refusal.
 func TestReadmeAndSkillDescribeTheAdminOnlyCode(t *testing.T) {
-	skill := string(skills.Skill)
-	require.Contains(t, skill, "The calendar's 403 body says `admin_only` there (older calendars say `forbidden`); pcal prints the same message for both.")
-
 	admin := otherCommandRefusal(t, "error_admin_only.json").Error
 	older := otherCommandRefusal(t, "error_forbidden.json").Error
 	require.Equal(t, admin.Code, older.Code)
 	require.NotEqual(t, admin.Message, older.Message)
-	require.Contains(t, skill, fmt.Sprintf(
-		"Any other command refused as admin only exits 4 with code `%s`: the message is `%s` when the calendar answers `admin_only`, but an older calendar's `forbidden` stays `%s`.",
-		admin.Code, admin.Message, older.Message))
 
 	_, file, _, ok := runtime.Caller(0)
 	require.True(t, ok)
@@ -97,14 +74,18 @@ func TestReadmeAndSkillDescribeTheAdminOnlyCode(t *testing.T) {
 			"| 4 | Forbidden: a read-only token, or your role doesn't allow it (the website token is admin only) |",
 		},
 	}
-	for name, text := range map[string]string{"SKILL.md": skill, "README.md": readme} {
+	for name, text := range map[string]string{"SKILL.md": string(skills.Skill), "README.md": readme} {
 		sentences := docSentences(text)
 		for _, sentence := range sentences {
 			if aboutRefusalMessages(sentence, messages) {
 				require.Contains(t, allowed[name], sentence, "%s: a sentence about the refusal messages that isn't one of the known true ones", name)
 			}
 		}
-		// Every allowed sentence is still there, so the list can't go stale.
+		// The README keeps every one of its sentences. The skill may say
+		// less, but nothing else.
+		if name != "README.md" {
+			continue
+		}
 		for _, sentence := range allowed[name] {
 			require.Contains(t, sentences, sentence, "%s: an allowed sentence is gone", name)
 		}
@@ -179,12 +160,8 @@ func otherCommandRefusal(t *testing.T, body string) errorEnvelope {
 
 // auth status shows the role from the same live /my/identity call as
 // whoami, and leaves it out for a calendar from before roles. The README
-// and the skill must say so, with the JSON keys in their real order.
-func TestReadmeAndSkillDescribeAuthStatus(t *testing.T) {
-	skill := string(skills.Skill)
-	require.Contains(t, skill, "`pcal auth status --json` returns `url`, `name`, `email_address`, `role`, `permission`, `store`, and `source`.")
-	require.Contains(t, skill, "It asks the calendar each time, as `whoami` does, so `role` is current. A calendar from before roles sends no role, and then `role` is left out.")
-
+// must say so, with the JSON keys in their real order.
+func TestReadmeDescribesAuthStatus(t *testing.T) {
 	_, file, _, ok := runtime.Caller(0)
 	require.True(t, ok)
 	body, err := os.ReadFile(filepath.Join(filepath.Dir(file), "..", "..", "README.md"))
@@ -200,14 +177,10 @@ func TestReadmeAndSkillDescribeAuthStatus(t *testing.T) {
 		"   Token       in the system keyring, from `pcal login`\n")
 }
 
-// The README and the skill say whoami (and login --json) leaves role out
+// The README says whoami (and login --json) leaves role out
 // for a calendar from before roles, as TestWhoamiOnACalendarWithoutRoles
 // checks, and the README's example card matches TestWhoamiCard.
-func TestReadmeAndSkillDescribeWhoami(t *testing.T) {
-	skill := string(skills.Skill)
-	require.Contains(t, skill, "`pcal whoami --json` returns `id`, `name`, `email_address`, `role`, `permission`, and `time_zone`.")
-	require.Contains(t, skill, "`pcal login --json` returns the same object. A calendar from before roles sends no role, and then `role` is left out.")
-
+func TestReadmeDescribesWhoami(t *testing.T) {
 	_, file, _, ok := runtime.Caller(0)
 	require.True(t, ok)
 	body, err := os.ReadFile(filepath.Join(filepath.Dir(file), "..", "..", "README.md"))
@@ -232,9 +205,7 @@ func TestSkillInstall(t *testing.T) {
 	body, err := os.ReadFile(path)
 	require.NoError(t, err)
 	text := string(body)
-	require.Contains(t, text, "--json")
-	require.Contains(t, text, "exit")
-	require.Contains(t, text, "title")
+	require.Equal(t, string(skills.Skill), text)
 	info, err := os.Stat(path)
 	require.NoError(t, err)
 	require.Equal(t, os.FileMode(0o644), info.Mode().Perm())

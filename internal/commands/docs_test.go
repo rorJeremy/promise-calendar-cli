@@ -1,0 +1,168 @@
+package commands
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/rorJeremy/promise-calendar-cli/internal/output"
+	"github.com/rorJeremy/promise-calendar-cli/skills"
+)
+
+// These check that what the README and the embedded skill say is true. They
+// don't check that either says any particular thing, so prose can be cut
+// without editing a test, and can't be wrong without failing one.
+
+// userDocs returns the docs that ship to people and agents, by name.
+func userDocs(t *testing.T) map[string]string {
+	t.Helper()
+	readme, err := os.ReadFile(filepath.Join("..", "..", "README.md"))
+	require.NoError(t, err)
+	return map[string]string{"README.md": string(readme), "SKILL.md": string(skills.Skill)}
+}
+
+var (
+	codeFence  = regexp.MustCompile("(?s)```[a-z]*\n(.*?)```")
+	inlineCode = regexp.MustCompile("`([^`\n]+)`")
+	// docWord is a word of a command line: a quoted string counts as one.
+	docWord = regexp.MustCompile(`"[^"]*"|'[^']*'|\S+`)
+)
+
+// documentedCommands returns every `pcal …` command line in text, from
+// fenced blocks and inline code, without the brackets around optional parts.
+func documentedCommands(text string) []string {
+	var lines []string
+	for _, block := range codeFence.FindAllStringSubmatch(text, -1) {
+		for _, line := range strings.Split(block[1], "\n") {
+			lines = append(lines, strings.TrimSpace(line))
+		}
+	}
+	for _, span := range inlineCode.FindAllStringSubmatch(codeFence.ReplaceAllString(text, ""), -1) {
+		lines = append(lines, span[1])
+	}
+	var commands []string
+	for _, line := range lines {
+		if at := strings.Index(line, "| pcal "); at >= 0 {
+			line = line[at+2:]
+		}
+		if strings.HasPrefix(line, "pcal ") {
+			commands = append(commands, strings.NewReplacer("[", "", "]", "").Replace(line))
+		}
+	}
+	return commands
+}
+
+// checkDocumentedCommand returns what's wrong with a documented command
+// line, or "": a word that isn't a subcommand, or a flag the command
+// doesn't have.
+func checkDocumentedCommand(line string) string {
+	cmd := newRootCmd(&app{getenv: env(nil)})
+	inArgs := false
+	for _, word := range docWord.FindAllString(line, -1)[1:] {
+		if word == ">" || word == "<" || word == "|" || word == "#" {
+			break
+		}
+		if strings.HasPrefix(word, "--") {
+			name, _, _ := strings.Cut(strings.TrimPrefix(word, "--"), "=")
+			if cmd.Flag(name) == nil && name != "help" {
+				return cmd.CommandPath() + " has no --" + name
+			}
+			inArgs = true
+			continue
+		}
+		if inArgs || !cmd.HasSubCommands() {
+			continue
+		}
+		next := cmd
+		for _, sub := range cmd.Commands() {
+			if sub.Name() == word {
+				next = sub
+			}
+		}
+		if next == cmd {
+			return cmd.CommandPath() + " has no subcommand " + word
+		}
+		cmd = next
+	}
+	return ""
+}
+
+func TestDocumentedCommandsExist(t *testing.T) {
+	require.Equal(t, "pcal events has no subcommand lst", checkDocumentedCommand("pcal events lst"))
+	require.Equal(t, "pcal events show has no --csv", checkDocumentedCommand(`pcal events show "A --nope title" --csv`))
+	require.Empty(t, checkDocumentedCommand("pcal events list --from D --csv"))
+
+	for name, text := range userDocs(t) {
+		for _, line := range documentedCommands(text) {
+			require.Empty(t, checkDocumentedCommand(line), "%s: %s", name, line)
+		}
+	}
+}
+
+// A doc with an exit code table lists exactly the codes pcal exits with.
+func TestDocumentedExitCodesAreTheRealOnes(t *testing.T) {
+	want := []int{
+		output.ExitOK, output.ExitUsage, output.ExitNotFound, output.ExitAuth, output.ExitForbidden, output.ExitRateLimit,
+		output.ExitNetwork, output.ExitAPI, output.ExitAmbiguous, output.ExitInterrupted, output.ExitTerminated,
+	}
+	row := regexp.MustCompile(`(?m)^\| (\d+) \|`)
+	for name, text := range userDocs(t) {
+		var got []int
+		for _, match := range row.FindAllStringSubmatch(text, -1) {
+			code, err := strconv.Atoi(match[1])
+			require.NoError(t, err)
+			got = append(got, code)
+		}
+		if len(got) > 0 || name == "README.md" {
+			require.Equal(t, want, got, name)
+		}
+	}
+}
+
+// "`pcal X --json` returns `a`, `b`, and `c`" names X's keys, in order.
+func TestDocumentedJSONKeysAreTheRealOnes(t *testing.T) {
+	claim := regexp.MustCompile("`pcal ([a-z -]+) --json` (?:returns|gives) ((?:(?:, |,? and )?`[a-z_]+`)+)")
+	for name, text := range userDocs(t) {
+		for _, match := range claim.FindAllStringSubmatch(text, -1) {
+			cal := newFakeCalendar(t)
+			h := newHarness(t, cal.URL())
+			h.env["PCAL_TOKEN"] = goodToken
+			r := h.run(append(strings.Fields(match[1]), "--json")...)
+			require.Equal(t, 0, r.code, r.stdout)
+
+			var want []string
+			decoder := json.NewDecoder(strings.NewReader(string(decodeEnvelope(t, r.stdout).Data)))
+			_, err := decoder.Token()
+			require.NoError(t, err)
+			for decoder.More() {
+				key, err := decoder.Token()
+				require.NoError(t, err)
+				want = append(want, key.(string))
+				var value json.RawMessage
+				require.NoError(t, decoder.Decode(&value))
+			}
+			var got []string
+			for _, key := range inlineCode.FindAllStringSubmatch(match[2], -1) {
+				got = append(got, key[1])
+			}
+			require.Equal(t, want, got, "%s: %s", name, match[0])
+		}
+	}
+}
+
+// Claude Code finds a skill by its frontmatter: the name must be its
+// directory's, and the description is what an agent sees before opening it.
+func TestSkillFrontmatter(t *testing.T) {
+	text := string(skills.Skill)
+	require.True(t, strings.HasPrefix(text, "---\nname: pcal\ndescription: "))
+	header, body, ok := strings.Cut(strings.TrimPrefix(text, "---\n"), "\n---\n")
+	require.True(t, ok)
+	require.Contains(t, header, "calendar")
+	require.NotEmpty(t, strings.TrimSpace(body))
+}
