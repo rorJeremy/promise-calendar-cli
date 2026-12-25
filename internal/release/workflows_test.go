@@ -2,7 +2,9 @@ package release_test
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -12,16 +14,41 @@ import (
 )
 
 type workflow struct {
-	On          yaml.Node         `yaml:"on"`
+	On          map[string]any    `yaml:"on"`
 	Permissions map[string]string `yaml:"permissions"`
-	Jobs        map[string]struct {
-		Env   map[string]string `yaml:"env"`
-		Steps []struct {
-			Uses string            `yaml:"uses"`
-			Run  string            `yaml:"run"`
-			With map[string]string `yaml:"with"`
-		} `yaml:"steps"`
-	} `yaml:"jobs"`
+	Env         map[string]string `yaml:"env"`
+	Jobs        map[string]job    `yaml:"jobs"`
+}
+
+type job struct {
+	If              string            `yaml:"if"`
+	ContinueOnError any               `yaml:"continue-on-error"`
+	Permissions     map[string]string `yaml:"permissions"`
+	Env             map[string]string `yaml:"env"`
+	Steps           []step            `yaml:"steps"`
+}
+
+type step struct {
+	If              string            `yaml:"if"`
+	ContinueOnError any               `yaml:"continue-on-error"`
+	Uses            string            `yaml:"uses"`
+	Run             string            `yaml:"run"`
+	With            map[string]string `yaml:"with"`
+}
+
+// gates returns the make and goreleaser commands j runs, in order, without
+// "mise exec -- ". A step that may be skipped, or may fail without failing the
+// job, isn't a gate.
+func (j job) gates() []string {
+	var commands []string
+	for _, step := range j.Steps {
+		command := strings.TrimPrefix(strings.TrimSpace(step.Run), "mise exec -- ")
+		isGate := strings.HasPrefix(command, "make ") || strings.HasPrefix(command, "goreleaser ")
+		if isGate && step.If == "" && step.ContinueOnError == nil && j.If == "" && j.ContinueOnError == nil {
+			commands = append(commands, command)
+		}
+	}
+	return commands
 }
 
 func readYAML(t *testing.T, path string, into any) {
@@ -37,7 +64,7 @@ func readYAML(t *testing.T, path string, into any) {
 
 // Every workflow installs its tools from mise.lock, never touches a
 // runner's keychain, starts with no permissions, and pins each action to a
-// commit, the same one everywhere.
+// commit, the same one everywhere. Only the release job may write.
 func TestWorkflowRules(t *testing.T) {
 	pinned := regexp.MustCompile(`^([\w./-]+)@([0-9a-f]{40})$`)
 	allowed := []string{"actions/checkout", "jdx/mise-action"}
@@ -55,8 +82,17 @@ func TestWorkflowRules(t *testing.T) {
 		}
 		for id, job := range w.Jobs {
 			for _, key := range []string{"MISE_LOCKED", "PCAL_NO_KEYRING"} {
-				if job.Env[key] != "1" {
+				value, ok := job.Env[key]
+				if !ok {
+					value = w.Env[key]
+				}
+				if value != "1" {
 					t.Errorf("%s: job %s doesn't set %s=1", name, id, key)
+				}
+			}
+			for scope, access := range job.Permissions {
+				if access == "write" && (name != "release.yml" || id != "release" || scope != "contents") {
+					t.Errorf("%s: job %s has %s: write; only the release job writes, and only contents", name, id, scope)
 				}
 			}
 			for _, step := range job.Steps {
@@ -69,7 +105,7 @@ func TestWorkflowRules(t *testing.T) {
 					continue
 				}
 				if !slices.Contains(allowed, match[1]) {
-					t.Errorf("%s: %s: tools come from mise.toml, not an action", name, match[1])
+					t.Errorf("%s: %s is new here: a tool belongs in mise.toml, and any other action you trust goes in this test's list", name, match[1])
 				}
 				if seen := commits[match[1]]; seen != "" && seen != match[2] {
 					t.Errorf("%s: %s is pinned to two commits", name, match[1])
@@ -83,36 +119,31 @@ func TestWorkflowRules(t *testing.T) {
 	}
 }
 
-// The release job publishes, so it doesn't restore a cache another run
-// wrote, and it runs both checks before goreleaser.
+// CI runs make check, and nothing lets it fail quietly.
+func TestCIRunsMakeCheck(t *testing.T) {
+	var w workflow
+	readYAML(t, ".github/workflows/test.yml", &w)
+	if got := w.Jobs["check"].gates(); !slices.Equal(got, []string{"make check"}) {
+		t.Errorf("test.yml's check job is gated by %q, want make check", got)
+	}
+}
+
+// The release job publishes, so only a v* tag starts it, it doesn't restore a
+// cache another run wrote, and both checks have to pass before goreleaser.
 func TestReleaseWorkflow(t *testing.T) {
 	var w workflow
 	readYAML(t, ".github/workflows/release.yml", &w)
-	var on struct {
-		Push struct {
-			Tags     []string `yaml:"tags"`
-			Branches []string `yaml:"branches"`
-		} `yaml:"push"`
+	if want := map[string]any{"push": map[string]any{"tags": []any{"v*"}}}; !reflect.DeepEqual(w.On, want) {
+		t.Errorf("release.yml should run on v* tags only, not %v", w.On)
 	}
-	if err := w.On.Decode(&on); err != nil {
-		t.Fatal(err)
-	}
-	if !slices.Equal(on.Push.Tags, []string{"v*"}) || on.Push.Branches != nil {
-		t.Errorf("release.yml should run on v* tags only, not %+v", on.Push)
-	}
-	var order []string
 	for _, step := range w.Jobs["release"].Steps {
 		if strings.HasPrefix(step.Uses, "jdx/mise-action@") && step.With["cache"] != "false" {
 			t.Error("the release job restores the Actions cache")
 		}
-		for _, command := range []string{"make check", "make test-snapshot", "goreleaser release --clean"} {
-			if strings.HasSuffix(step.Run, command) {
-				order = append(order, command)
-			}
-		}
 	}
-	if want := []string{"make check", "make test-snapshot", "goreleaser release --clean"}; !slices.Equal(order, want) {
-		t.Errorf("release steps are %q, want %q", order, want)
+	want := []string{"make check", "make test-snapshot", "goreleaser release --clean"}
+	if got := w.Jobs["release"].gates(); !slices.Equal(got, want) {
+		t.Errorf("the release job is gated by %q, want %q", got, want)
 	}
 }
 
@@ -136,23 +167,63 @@ func TestGoReleaserFailsClosed(t *testing.T) {
 		} `yaml:"homebrew_casks"`
 	}
 	readYAML(t, ".goreleaser.yaml", &config)
-	completions := ""
+	var completions string
 	for _, hook := range config.Before.Hooks {
 		if strings.Contains(hook, "completion") {
 			completions = hook
 		}
 	}
-	if !strings.Contains(completions, "set -eu") || !strings.Contains(completions, "test -s completions/pcal.$s ||") {
-		t.Errorf("the completions hook doesn't fail on a missing or empty script: %q", completions)
+	for script, want := range map[string]bool{"echo script": true, "true": false, "echo script; exit 1": false} {
+		if out, ok := runHook(t, completions, "go", script); ok != want {
+			t.Errorf("completions hook, when pcal runs %q: passed is %t, want %t\n%s", script, ok, want, out)
+		}
+	}
+
+	if len(config.Builds) == 0 {
+		t.Error("no builds")
 	}
 	for i, build := range config.Builds {
-		if len(build.Hooks.Post) == 0 || !strings.Contains(build.Hooks.Post[0].Cmd, "pcal version check failed") {
+		if len(build.Hooks.Post) == 0 {
 			t.Errorf("builds[%d] doesn't check the stamped version", i)
+			continue
 		}
+		for script, want := range map[string]bool{
+			"echo 1.2.3; echo abc123; echo 2026-12-24":  true,
+			"echo dev; echo abc123; echo 2026-12-24":    false,
+			"echo 1.2.3; echo none; echo 2026-12-24":    false,
+			"echo 1.2.3; echo abc123; echo unknown":     false,
+			"echo 1.2.3; echo abc123; echo now; exit 1": false,
+		} {
+			if out, ok := runHook(t, build.Hooks.Post[0].Cmd, "pcal", script); ok != want {
+				t.Errorf("builds[%d] version hook, when pcal runs %q: passed is %t, want %t\n%s", i, script, ok, want, out)
+			}
+		}
+	}
+
+	if len(config.Casks) == 0 {
+		t.Error("no Homebrew cask")
 	}
 	for i, cask := range config.Casks {
 		if cask.SkipUpload != "auto" {
 			t.Errorf("homebrew_casks[%d]: skip_upload is %q, want auto", i, cask.SkipUpload)
 		}
 	}
+}
+
+// runHook runs a GoReleaser hook in an empty directory, with script as the
+// program it calls, and reports whether it passed.
+func runHook(t *testing.T, hook, program, script string) (string, bool) {
+	t.Helper()
+	bin := t.TempDir()
+	path := filepath.Join(bin, program)
+	if err := os.WriteFile(path, []byte("#!/bin/sh\n"+script+"\n"), 0o700); err != nil { //nolint:gosec // a stub has to be executable
+		t.Fatal(err)
+	}
+	hook = strings.NewReplacer("{{ .Path }}", path, "{{ .Os }}", "os", "{{ .Runtime.Goos }}", "os",
+		"{{ .Arch }}", "arch", "{{ .Runtime.Goarch }}", "arch").Replace(hook)
+	cmd := exec.Command("/bin/sh", "-c", hook) //nolint:gosec // the hook is this repo's own
+	cmd.Dir = t.TempDir()
+	cmd.Env = []string{"PATH=" + bin + ":/usr/bin:/bin"}
+	out, err := cmd.CombinedOutput()
+	return string(out), err == nil
 }

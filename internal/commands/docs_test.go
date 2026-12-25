@@ -15,9 +15,9 @@ import (
 	"github.com/rorJeremy/promise-calendar-cli/skills"
 )
 
-// These check that what the README and the embedded skill say is true. They
-// don't check that either says any particular thing, so prose can be cut
-// without editing a test, and can't be wrong without failing one.
+// These check what the README and the embedded skill say about commands,
+// flags, exit codes, and JSON keys against the real ones. They don't require
+// either to say any particular thing. Nothing checks the rest of the prose.
 
 // userDocs returns the docs that ship to people and agents, by name.
 func userDocs(t *testing.T) map[string]string {
@@ -125,34 +125,38 @@ func TestDocumentedExitCodesAreTheRealOnes(t *testing.T) {
 	}
 }
 
-// "`pcal X --json` returns `a`, `b`, and `c`" names X's keys, in order.
+// Where the README says "`--json` gives `a`, `b`, and `c`", those are the
+// command's keys, in order.
 func TestDocumentedJSONKeysAreTheRealOnes(t *testing.T) {
-	claim := regexp.MustCompile("`pcal ([a-z -]+) --json` (?:returns|gives) ((?:(?:, |,? and )?`[a-z_]+`)+)")
-	for name, text := range userDocs(t) {
-		for _, match := range claim.FindAllStringSubmatch(text, -1) {
-			cal := newFakeCalendar(t)
-			h := newHarness(t, cal.URL())
-			h.env["PCAL_TOKEN"] = goodToken
-			r := h.run(append(strings.Fields(match[1]), "--json")...)
-			require.Equal(t, 0, r.code, r.stdout)
+	// The commands the README says this about, in the order it does.
+	commands := []string{"whoami", "auth status"}
+	claims := regexp.MustCompile("`--json` gives ((?:(?:, |,? and )?`[a-z_]+`)+)").
+		FindAllStringSubmatch(userDocs(t)["README.md"], -1)
+	require.Len(t, claims, len(commands), "list the command each \"`--json` gives\" is about")
 
-			var want []string
-			decoder := json.NewDecoder(strings.NewReader(string(decodeEnvelope(t, r.stdout).Data)))
-			_, err := decoder.Token()
+	for i, command := range commands {
+		cal := newFakeCalendar(t)
+		h := newHarness(t, cal.URL())
+		h.env["PCAL_TOKEN"] = goodToken
+		r := h.run(append(strings.Fields(command), "--json")...)
+		require.Equal(t, 0, r.code, r.stdout)
+
+		var want []string
+		decoder := json.NewDecoder(strings.NewReader(string(decodeEnvelope(t, r.stdout).Data)))
+		_, err := decoder.Token()
+		require.NoError(t, err)
+		for decoder.More() {
+			key, err := decoder.Token()
 			require.NoError(t, err)
-			for decoder.More() {
-				key, err := decoder.Token()
-				require.NoError(t, err)
-				want = append(want, key.(string))
-				var value json.RawMessage
-				require.NoError(t, decoder.Decode(&value))
-			}
-			var got []string
-			for _, key := range inlineCode.FindAllStringSubmatch(match[2], -1) {
-				got = append(got, key[1])
-			}
-			require.Equal(t, want, got, "%s: %s", name, match[0])
+			want = append(want, key.(string))
+			var value json.RawMessage
+			require.NoError(t, decoder.Decode(&value))
 		}
+		var got []string
+		for _, key := range inlineCode.FindAllStringSubmatch(claims[i][1], -1) {
+			got = append(got, key[1])
+		}
+		require.Equal(t, want, got, "%s: %s", command, claims[i][0])
 	}
 }
 
