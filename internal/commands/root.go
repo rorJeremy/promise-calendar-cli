@@ -114,7 +114,7 @@ func isTerminal(f *os.File) bool {
 // Run runs pcal with args (not including the program name) and returns the
 // exit code. Every run builds a fresh command tree, so runs share no state.
 func Run(args []string, streams Streams) int {
-	a := &app{streams: streams, getenv: os.Getenv}
+	a := &app{streams: streams, getenv: os.Getenv} //nolint:forbidigo // the one place the real environment comes in
 	return execute(a, newRootCmd(a), args)
 }
 

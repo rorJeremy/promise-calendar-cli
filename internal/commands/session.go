@@ -223,7 +223,7 @@ func (a *app) now() time.Time {
 	if a.clock != nil {
 		return a.clock()
 	}
-	return time.Now()
+	return time.Now() //nolint:forbidigo // the one place the real clock comes in
 }
 
 // prompter returns a Prompter that reads stdin and draws on stderr. Its

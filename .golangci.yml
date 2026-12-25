@@ -7,11 +7,52 @@ linters:
   # Plus two that fizzy-cli also enables: gosec (security) and revive, whose
   # default rules include `exported` and `package-comments` (doc comments on
   # every exported identifier and package).
+  #
+  # Then two that hold pcal to decisions a reader of the code can't see:
+  # depguard for packages, forbidigo for functions. Each says why.
   enable:
     - gosec
     - revive
+    - depguard
+    - forbidigo
+  settings:
+    depguard:
+      rules:
+        everywhere:
+          list-mode: lax
+          deny:
+            - pkg: github.com/charmbracelet/huh
+              desc: "use charm.land/huh/v2: v1 loads bubbletea v1, which stalls every command up to 5 seconds on a terminal that doesn't answer its startup query"
+            - pkg: github.com/charmbracelet/bubbletea
+              desc: "use charm.land/bubbletea/v2: v1 queries the terminal in init(), before any prompt opens"
+            - pkg: github.com/basecamp/cli
+              desc: "copy its conventions instead: it's pre-1.0 and built for several accounts"
+        keyring:
+          list-mode: lax
+          files:
+            - "$all"
+            - "!$test"
+            - "!**/internal/auth/*.go"
+          deny:
+            - pkg: github.com/zalando/go-keyring
+              desc: "go through auth.Store, which bounds every keyring call and picks the file fallback once per run"
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: ^cobra\.NoArgs$
+          msg: "use unknownCommand: NoArgs repeats the argument, which may be a token"
+        - pattern: ^os\.(Getenv|LookupEnv)$
+          msg: "use the app's getenv, which tests replace"
+        - pattern: ^os\.UserConfigDir$
+          msg: "use config.Dir: pcal keeps ~/.config on macOS too"
+        - pattern: ^time\.Now$
+          msg: "use a.now(), which tests pin"
   exclusions:
     rules:
+      # Tests may use the real clock, environment, and cobra.NoArgs.
+      - path: _test\.go
+        linters:
+          - forbidigo
       # Tests read temp files (G304), make loose files and directories on
       # purpose (G302, G301), use fake tokens and a password in a URL they
       # reject (G101), and parse a multipart form in an httptest handler
