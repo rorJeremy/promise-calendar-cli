@@ -19,7 +19,7 @@ import (
 
 // eventNotFoundHintWant is the exit 2 hint. It names the 365 cap and does
 // not claim `pcal events list --search` will show an id the list can't
-// return (Gate 4c, G4b-F2). The unicode minus matches the skill.
+// return (Gate 4c, G4b-F2).
 const eventNotFoundHintWant = "use the event's ID. `pcal events list` doesn't include a series outside today−1 year through today+2 years, or one past 365 occurrences"
 
 const worshipNightID = "2c8f0476-9289-5844-9a29-c7fb20a9f3b3"

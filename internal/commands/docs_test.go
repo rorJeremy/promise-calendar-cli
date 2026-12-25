@@ -156,10 +156,17 @@ func TestDocumentedJSONKeysAreTheRealOnes(t *testing.T) {
 	}
 }
 
+// maxSkillBytes keeps the skill a pointer to --help. Agents given a staff
+// member's list of calendar chores did as well with no skill as with 4,670
+// bytes of one, so a fact an agent needs goes in the help or the error of the
+// command it's about, where it's read when it matters.
+const maxSkillBytes = 512
+
 // Claude Code finds a skill by its frontmatter: the name must be its
 // directory's, and the description is what an agent sees before opening it.
 func TestSkillFrontmatter(t *testing.T) {
 	text := string(skills.Skill)
+	require.LessOrEqual(t, len(text), maxSkillBytes, "put it in the command's --help or error instead")
 	require.True(t, strings.HasPrefix(text, "---\nname: pcal\ndescription: "))
 	header, body, ok := strings.Cut(strings.TrimPrefix(text, "---\n"), "\n---\n")
 	require.True(t, ok)

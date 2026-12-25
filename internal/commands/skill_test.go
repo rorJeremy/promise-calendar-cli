@@ -1,7 +1,6 @@
 package commands
 
 import (
-	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -36,8 +35,8 @@ func TestReadmeQualifiesTheAdminOnlyMessage(t *testing.T) {
 // only" for both on the website token, so the README says
 // pcal treats them the same there. Any other command differs: the client
 // words admin_only as "only a calendar admin can do this", but an older
-// calendar's forbidden stays "forbidden" (client.go errorFor). Neither the
-// README nor the skill may claim anything else about a refusal.
+// calendar's forbidden stays "forbidden" (client.go errorFor). The
+// README may claim nothing else about a refusal, and the skill nothing at all.
 func TestReadmeAndSkillDescribeTheAdminOnlyCode(t *testing.T) {
 	admin := otherCommandRefusal(t, "error_admin_only.json").Error
 	older := otherCommandRefusal(t, "error_forbidden.json").Error
@@ -59,36 +58,22 @@ func TestReadmeAndSkillDescribeTheAdminOnlyCode(t *testing.T) {
 	// ("sends no role") aren't about refusals and are left alone.
 	websiteToken := adminOnly(&output.Error{Code: output.CodeForbidden, Message: older.Message}).(*output.Error).Message
 	messages := []string{admin.Message, websiteToken}
-	allowed := map[string][]string{
-		"SKILL.md": {
-			"The website token is admin only",
-			"For a member, `website-token show` (with either permission) and `rotate` with a `write` token exit 4 with code `forbidden` and the message `" + websiteToken + "`",
-			"The calendar's 403 body says `admin_only` there (older calendars say `forbidden`); pcal prints the same message for both",
-			fmt.Sprintf("Any other command refused as admin only exits 4 with code `%s`: the message is `%s` when the calendar answers `admin_only`, but an older calendar's `forbidden` stays `%s`",
-				admin.Code, admin.Message, older.Message),
-			"| 4 | Forbidden: a read-only token, or the person's role doesn't allow it (the website token is admin only)",
-		},
-		"README.md": {
-			"For a member, `website-token show`, and `rotate` with a write token, exit 4 with `" + websiteToken + "`",
-			"The calendar answers `admin_only` there, and older calendars answer `forbidden`; pcal says the same for both",
-			"| 4 | Forbidden: a read-only token, or your role doesn't allow it (the website token is admin only) |",
-		},
+	allowed := []string{
+		"For a member, `website-token show`, and `rotate` with a write token, exit 4 with `" + websiteToken + "`",
+		"The calendar answers `admin_only` there, and older calendars answer `forbidden`; pcal says the same for both",
+		"| 4 | Forbidden: a read-only token, or your role doesn't allow it (the website token is admin only) |",
 	}
-	for name, text := range map[string]string{"SKILL.md": string(skills.Skill), "README.md": readme} {
-		sentences := docSentences(text)
-		for _, sentence := range sentences {
-			if aboutRefusalMessages(sentence, messages) {
-				require.Contains(t, allowed[name], sentence, "%s: a sentence about the refusal messages that isn't one of the known true ones", name)
-			}
+	sentences := docSentences(readme)
+	for _, sentence := range sentences {
+		if aboutRefusalMessages(sentence, messages) {
+			require.Contains(t, allowed, sentence, "README.md: a sentence about the refusal messages that isn't one of the known true ones")
 		}
-		// The README keeps every one of its sentences. The skill may say
-		// less, but nothing else.
-		if name != "README.md" {
-			continue
-		}
-		for _, sentence := range allowed[name] {
-			require.Contains(t, sentences, sentence, "%s: an allowed sentence is gone", name)
-		}
+	}
+	for _, sentence := range allowed {
+		require.Contains(t, sentences, sentence, "README.md: an allowed sentence is gone")
+	}
+	for _, sentence := range docSentences(string(skills.Skill)) {
+		require.False(t, aboutRefusalMessages(sentence, messages), "SKILL.md: %s", sentence)
 	}
 }
 
