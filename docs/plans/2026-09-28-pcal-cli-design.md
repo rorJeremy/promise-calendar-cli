@@ -15,8 +15,8 @@
   exit codes, and the plan's header. Phase 9 implements the tags commands
   and the confirmation rules; the rest wait for the later phases. Gate 5
   (2026-11-02) added the release pipeline described under Release
-  (`.goreleaser.yaml` and `release.yml`). No license file yet. The v0.1.0
-  tag is still Jeremy's.
+  (`.goreleaser.yaml` and `release.yml`), and Jeremy released v0.1.0 the
+  same day. The MIT license is in the archives from v0.1.1.
 - **Server-side companion:** `promise-church-calendar` →
   `docs/plans/2026-09-28-cli-api-design.md` (Planning Center removal, JSON API,
   token auth). PR 2 (#112) is merged and deployed. The contract is the
@@ -367,8 +367,8 @@ exit code.
   `mise use -g github:rorJeremy/promise-calendar-cli` (from the release
   archives, no extra packaging), or
   `go install github.com/rorJeremy/promise-calendar-cli/cmd/pcal@latest`.
-- v0.1.0 once `pcal login` works against production. Gate 5
-  (2026-11-02) added the two files. Nothing is signed. The tag itself,
-  the production smoke test, and the LICENSE decision are still Jeremy's.
-  The checklist exits if `PCAL_TOKEN` or `PCAL_URL` is set, and it merges
-  `origin/initial-implementation` (Gate 5c, G5b-F4).
+- v0.1.0 shipped on 2026-11-02. Nothing is signed. The MIT license is in
+  the archives from v0.1.1. Each release is Jeremy's to run, from the
+  checklist in the plan's Phase 14: checks, a production smoke test, then
+  the tag. It exits if `PCAL_TOKEN` or `PCAL_URL` is set, and tags only
+  what is already on GitHub's `main`.

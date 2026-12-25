@@ -329,7 +329,8 @@ them, check first, in four commits. Jeremy's decisions:
 - F4: the release checklist below is the corrected one. It exits when
   `PCAL_TOKEN` or `PCAL_URL` is set, merges `origin/initial-implementation`,
   and checks the read-only create for exit 4 instead of leaving it as a
-  bare command under `set -e`.
+  bare command under `set -e`. (That was v0.1.0's. The checklist was
+  rewritten for later versions on 2026-12-24 and keeps those guards.)
 - Also `skip_upload: auto`, so a prerelease tag does not update the cask.
   `v0.1.0` is not a prerelease.
 Gate 5's commit is not rewritten. The Gate 5b claims ledger held for
@@ -1400,33 +1401,67 @@ homebrew_casks:
   still checked by `goreleaser check`, the snapshot, and the live smoke
   test below.
 
-Release checklist (Gate 5c, G5b-F4). Jeremy runs this. It hits
-production on purpose, starting at `pcal login`. An agent must not run
-it. `set -e` is on. If `PCAL_TOKEN` or `PCAL_URL` is set, the script
-prints which one and exits before `whoami`. With both unset, the URL is
-production (`DefaultURL`, https://calendar.promisechurch.io). The merge
-is `origin/initial-implementation`, the ref `git fetch` updates. The
-read-only create must exit 4, so it is not a bare command under
-`set -e`; the script checks that status, then logs out. The second
-`pcal login` revokes the previous browser token (`storeLogin` in
-`login.go`). Logout revokes the read-only browser token. Both should be
-gone from `/my/access_tokens`. `gh secret set` reads the token from
-stdin when `--body` is omitted. `mise use -g` may not change `PATH`
-until mise's shell hook runs again. A new prompt, or `pcal` via mise's
-shim, is the check after that.
+Release checklist, for any version after v0.1.0 (rewritten 2026-12-24; the
+v0.1.0 one is in this file's history at `64a95a0`). Jeremy runs this. It
+hits production on purpose, starting at `pcal login`. An agent must not
+run it.
+
+Merge everything the release needs into `main` on GitHub first. Then save
+the script below to a file and run it with the new version and a real
+image, 10 MB or smaller:
+
+```console
+$ VERSION=0.2.1 IMAGE=~/Pictures/test.png sh /tmp/pcal-release.sh
+```
+
+Don't paste it into a terminal: `set -e` and `exit 1` would close it.
+
+- **Before production:** it stops if the version is missing or starts with
+  `v`, the image isn't there, the tree isn't clean, `main` has commits that
+  aren't on GitHub, or the tag exists. It runs `make check` and
+  `make test-snapshot`, as `release.yml` does, so a failure shows up before
+  the tag. It also stops if `PCAL_TOKEN` or `PCAL_URL` is set. With both
+  unset, the URL is production (`DefaultURL`,
+  https://calendar.promisechurch.io).
+- **Smoke test:** the test event is a draft, and the script prints its ID.
+  If a later step fails, delete it with `bin/pcal events delete ID --yes`.
+  The read-only create must exit 4. The second `pcal login` revokes the
+  previous browser token (`storeLogin` in `login.go`), and logout revokes
+  the read-only one. Both should be gone from `/my/access_tokens`.
+- **Publishing:** nothing is tagged until you type the tag. The tag is
+  annotated, as v0.1.1's and v0.2.0's are. The script finds the Release run
+  by its tag, so it can't watch the previous release's run, and stops if
+  that run fails.
+- **After:** both installs must report the new version. A prerelease, such
+  as `0.3.0-rc.1`, doesn't update the cask (`skip_upload: auto`), so the
+  Homebrew check stops the script there. That's expected; run the
+  `mise use` line by hand.
+- **If the cask upload fails on its token:** make a new fine-grained token
+  with Contents read and write on `rorJeremy/homebrew-tap` only, and run
+  `gh secret set HOMEBREW_TAP_TOKEN --repo rorJeremy/promise-calendar-cli`,
+  which asks for the token, so it stays out of your shell history.
 
 ```sh
-set -e
-gh repo create rorJeremy/homebrew-tap --public --add-readme --description "Homebrew tap for pcal"
-gh secret set HOMEBREW_TAP_TOKEN --repo rorJeremy/promise-calendar-cli
-# LICENSE is still an open decision. fizzy-cli and basecamp-cli use MIT.
+set -eu
+: "${VERSION:?set it to the new version, such as 0.2.1}"
+: "${IMAGE:?set it to a real image, 10 MB or smaller}"
+case "$VERSION" in v*) echo "VERSION starts with v; leave the v off"; exit 1;; esac
+if [ ! -f "$IMAGE" ]; then echo "no image at $IMAGE"; exit 1; fi
+TAG="v$VERSION"
+REPO=rorJeremy/promise-calendar-cli
 
 cd ~/promise-calendar-cli
-git fetch origin
+git fetch --tags origin
 git checkout main
 git pull --ff-only origin main
-git merge --ff-only origin/initial-implementation
-git push origin main
+if [ -n "$(git status --porcelain)" ]; then echo "the tree isn't clean"; exit 1; fi
+if [ "$(git rev-parse HEAD)" != "$(git rev-parse origin/main)" ]; then
+  echo "main has commits that aren't on GitHub"
+  exit 1
+fi
+if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then echo "$TAG already exists"; exit 1; fi
+mise exec -- make check
+mise exec -- make test-snapshot
 
 unset PCAL_NO_KEYRING
 if [ -n "${PCAL_TOKEN+x}" ]; then echo PCAL_TOKEN_IS_SET; exit 1; fi
@@ -1435,31 +1470,42 @@ mise exec -- go build -o bin/pcal ./cmd/pcal
 bin/pcal login
 bin/pcal whoami
 bin/pcal events list
-bin/pcal events create --title "pcal test event (delete me)" --date <date> --draft
-bin/pcal events update <id> --description "pcal smoke update"
-bin/pcal events image set <id> <a real image, 10 MB or smaller>
-bin/pcal events image rm <id>
-bin/pcal events delete <id> --yes
+ID=$(bin/pcal events create --title "pcal test event (delete me)" --date "next sun" --draft --jq .data.id)
+echo "test event: $ID"
+bin/pcal events update "$ID" --description "pcal smoke update"
+bin/pcal events image set "$ID" "$IMAGE"
+bin/pcal events image rm "$ID"
+bin/pcal events delete "$ID" --yes
 bin/pcal login --read-only
 status=0
-bin/pcal events create --title "pcal read-only must fail" --date <date> --draft || status=$?
+bin/pcal events create --title "pcal read-only must fail" --date "next sun" --draft || status=$?
 if [ "$status" -ne 4 ]; then
   echo "read-only create exited $status, want 4"
   exit 1
 fi
 bin/pcal logout
-# then, over SSH: bin/pcal login --remote
+# If login changed, also try this over SSH before typing the tag: bin/pcal login --remote
 
-git checkout main
-git pull --ff-only origin main
-git tag v0.1.0
-git push origin v0.1.0
-gh run list --repo rorJeremy/promise-calendar-cli --workflow Release --limit 5
-gh run watch --repo rorJeremy/promise-calendar-cli "$(gh run list --repo rorJeremy/promise-calendar-cli --workflow Release --limit 1 --json databaseId --jq '.[0].databaseId')"
-brew install rorJeremy/tap/pcal
-pcal version
-mise use -g github:rorJeremy/promise-calendar-cli@0.1.0
-pcal version
+printf 'The smoke test passed. Type %s to tag and publish it: ' "$TAG"
+read -r answer
+if [ "$answer" != "$TAG" ]; then echo "not tagged"; exit 1; fi
+git tag -a "$TAG" -m "$TAG"
+git push origin "$TAG"
+RUN=
+while [ -z "$RUN" ]; do
+  sleep 5
+  RUN=$(gh run list --repo "$REPO" --workflow Release --branch "$TAG" --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+done
+gh run watch "$RUN" --repo "$REPO" --exit-status
+
+brew update
+brew upgrade rorJeremy/tap/pcal
+got=$("$(brew --prefix)/bin/pcal" version --jq .data.version)
+if [ "$got" != "$VERSION" ]; then echo "Homebrew's pcal is $got, want $VERSION"; exit 1; fi
+mise use -g "github:$REPO@$VERSION"
+got=$(mise exec "github:$REPO@$VERSION" -- pcal version --jq .data.version)
+if [ "$got" != "$VERSION" ]; then echo "mise's pcal is $got, want $VERSION"; exit 1; fi
+echo "$TAG is out. Write its notes: gh release edit $TAG --repo $REPO --notes-file FILE"
 ```
 
 Commit: "Add release pipeline".
@@ -1475,7 +1521,8 @@ Ruby form ("configuration is valid, but uses deprecated properties")
 and exits 0 on this file, with no deprecation warning.
 `completions/` and `dist/` were already in `.gitignore`. The `go mod
 tidy` before hook leaves `go.mod` and `go.sum` unchanged, and the go
-directive stays `1.26.0`. No LICENSE file (still a manual follow-up).
+directive stays `1.26.0`. No LICENSE file yet (MIT came later, in
+`85885dc`, and ships from v0.1.1).
 The README already has the Homebrew, mise, and `go install` lines, so
 this commit does not add them.
 
@@ -1495,25 +1542,17 @@ already makes:
 - `make check`, then `mise exec -- goreleaser release --clean`, with
   `GITHUB_TOKEN` and `HOMEBREW_TAP_TOKEN`.
 
-The release checklist above, and `git tag v0.1.0`, stay manual. Do not
+The release checklist above, and the tag it pushes, stay manual. Do not
 run that checklist from an agent.
 
 ## Manual follow-ups (Jeremy)
 
 1. Phase 0: `mise install` in the repo (after Phase 1 adds `mise.toml`), and
    remove the old Homebrew Go 1.17.2 with `brew uninstall go`.
-2. Before tagging v0.1.0, run the Phase 14 release checklist. It creates
-   the public repo `rorJeremy/homebrew-tap` (public, or `brew install`
-   needs auth), sets `HOMEBREW_TAP_TOKEN` from stdin, fast-forwards `main`
-   from `origin/initial-implementation`, exits if `PCAL_TOKEN` or
-   `PCAL_URL` is set, unsets `PCAL_NO_KEYRING`, and checks the read-only
-   create for exit 4. It hits production. Do not run it from an agent.
-   Decide on a LICENSE. The repo is public, and with no license the code is
-     "all rights reserved": per choosealicense.com/no-permission, others then
-     have no permission to use, copy, modify, or share it, and GitHub's terms
-     only let people view and fork it. For church staff using your own tool
-     that's moot in practice, but if anyone else should be able to install,
-     use, or reuse it, add a license (fizzy-cli and basecamp-cli use MIT).
+2. **v0.1.0: done (2026-11-02).** The tap repo, `HOMEBREW_TAP_TOKEN`, and
+   the MIT license (`85885dc`, in archives from v0.1.1) are in place. For
+   each later version, run the Phase 14 release checklist. It hits
+   production. Do not run it from an agent.
 3. **Repo visibility: decided public (2026-09-29).** This lets `go install`,
    `mise use github:…`, and the cask download work without GitHub auth, and
    makes CI free: public repos on standard GitHub-hosted runners aren't
