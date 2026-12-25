@@ -27,7 +27,7 @@ func TestReleaseScriptStopsBeforeDoingAnything(t *testing.T) {
 	tests := []struct {
 		name   string
 		env    []string
-		origin string
+		origin string // the address to fetch from, and after a space the one to push to if it's another
 		want   string
 	}{
 		{"no version", []string{"IMAGE=" + image}, origin, "VERSION: set it to the new version"},
@@ -36,10 +36,12 @@ func TestReleaseScriptStopsBeforeDoingAnything(t *testing.T) {
 		{"an image that isn't there", []string{"VERSION=9.9.9", "IMAGE=/nonexistent.png"}, origin, "no image at /nonexistent.png"},
 		{"PCAL_TOKEN is set", append([]string{"PCAL_TOKEN="}, ready...), origin, "PCAL_TOKEN is set"},
 		{"PCAL_URL is set", append([]string{"PCAL_URL=http://127.0.0.1"}, ready...), origin, "PCAL_URL is set"},
-		{"a fork", ready, "https://github.com/someone/promise-calendar-cli.git", "origin isn't rorJeremy/promise-calendar-cli on GitHub"},
-		{"another repo", ready, "git@github.com:rorJeremy/promise-calendar-cli-notes.git", "origin isn't rorJeremy/promise-calendar-cli on GitHub"},
+		{"a fork", ready, "https://github.com/someone/promise-calendar-cli.git", "origin has to be"},
+		{"another repo", ready, "git@github.com:rorJeremy/promise-calendar-cli-notes.git", "origin has to be"},
+		{"another place to push", ready, origin + " https://github.com/someone/promise-calendar-cli.git", "origin has to be"},
 		{"no terminal, as when an agent runs it", ready, origin, "a person has to run it, in a terminal"},
 		{"no terminal, over SSH", ready, "git@github.com:rorJeremy/promise-calendar-cli.git", "a person has to run it, in a terminal"},
+		{"no terminal, with a name in the address", ready, "https://rorJeremy@github.com/rorJeremy/promise-calendar-cli/", "a person has to run it, in a terminal"},
 	}
 
 	for _, tt := range tests {
@@ -51,7 +53,13 @@ func TestReleaseScriptStopsBeforeDoingAnything(t *testing.T) {
 				if tool == "git" {
 					// Reading origin's address changes nothing. It has to be
 					// this repo's, wherever the script was started from.
-					stub = "#!/bin/sh\nif [ \"$*\" = 'remote get-url origin' ] && [ -f internal/release/release.sh ]; then echo '" + tt.origin + "'; exit; fi\n" +
+					fetch, push, ok := strings.Cut(tt.origin, " ")
+					if !ok {
+						push = fetch
+					}
+					stub = "#!/bin/sh\nif [ -f internal/release/release.sh ]; then case \"$*\" in\n" +
+						"'remote get-url origin') echo '" + fetch + "'; exit ;;\n" +
+						"'remote get-url --push origin') echo '" + push + "'; exit ;;\nesac; fi\n" +
 						strings.TrimPrefix(stub, "#!/bin/sh\n")
 				}
 				if err := os.WriteFile(filepath.Join(bin, tool), []byte(stub), 0o700); err != nil { //nolint:gosec // a stub has to be executable

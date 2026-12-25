@@ -18,6 +18,7 @@
 # A prerelease such as 0.3.0-rc.1 doesn't update the cask, so the Homebrew
 # check stops the script there. Run the `mise use` line by hand.
 set -eu
+unset CDPATH # with it set, cd can print a path into $(…)
 
 stop() {
 	echo "$1" >&2
@@ -38,11 +39,13 @@ release() {
 	IMAGE="$(cd "$(dirname "$IMAGE")" && pwd)/$(basename "$IMAGE")"
 	cd "$(dirname "$0")/../.."
 	REPO=rorJeremy/promise-calendar-cli
-	origin=$(git remote get-url origin)
-	case "${origin%.git}" in
-	"https://github.com/$REPO" | "git@github.com:$REPO" | "ssh://git@github.com/$REPO") ;;
-	*) stop "origin isn't $REPO on GitHub; see \`git remote -v\`" ;;
-	esac
+	for url in "$(git remote get-url origin)" "$(git remote get-url --push origin)"; do
+		url=${url%/}
+		case "${url%.git}" in
+		"https://github.com/$REPO" | "https://"*"@github.com/$REPO" | "git@github.com:$REPO" | "ssh://git@github.com/$REPO") ;;
+		*) stop "origin has to be https://github.com/$REPO or git@github.com:$REPO, to fetch and to push" ;;
+		esac
+	done
 	[ -t 0 ] || stop "this logs in to production and publishes a release, so a person has to run it, in a terminal"
 
 	TAG="v$VERSION"
