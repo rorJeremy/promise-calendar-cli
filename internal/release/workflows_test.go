@@ -223,6 +223,13 @@ func TestGoReleaserFailsClosed(t *testing.T) {
 			"echo 1.2.3; echo none; echo 2026-12-24":                               false,
 			"echo 1.2.3; echo abc123; echo unknown":                                false,
 			"echo 1.2.3; echo abc123; echo now; exit 1":                            false,
+			"exit 0":                             false,
+			"echo":                               false,
+			"echo; echo abc123; echo 2026-12-24": false,
+			"echo 1.2.3; echo; echo 2026-12-24":  false,
+			"echo 1.2.3; echo abc123; echo":      false,
+			"echo 1.2.3":                         false,
+			"echo 1.2.3; echo abc123":            false,
 		} {
 			if out, ok := runHook(t, build.Hooks.Post[0].Cmd, "pcal", script); ok != want {
 				t.Errorf("builds[%d] version hook, when pcal runs %q: passed is %t, want %t\n%s", i, script, ok, want, out)
