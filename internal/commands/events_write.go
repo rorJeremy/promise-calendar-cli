@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"mime/multipart"
 	"net/url"
 	"os"
@@ -83,8 +84,8 @@ func bindEventOpts(cmd *cobra.Command, o *eventOpts) {
 	f.StringVar(&o.start, "start", "", "start `time` (10am, 6:30pm, 18:30)")
 	f.StringVar(&o.end, "end", "", "end `time`")
 	f.BoolVar(&o.allDay, "all-day", false, "no start or end time")
-	f.StringVar(&o.repeat, "repeat", "", "how often it repeats (`weekly on sun`, …)")
-	f.StringVar(&o.rrule, "rrule", "", "recurrence `rule`, sent unchanged")
+	f.StringVar(&o.repeat, "repeat", "", "how often, in `words`: daily, weekly on sun, every 2 weeks on fri, monthly on the 1st sun, yearly")
+	f.StringVar(&o.rrule, "rrule", "", "recurrence `rule`, sent unchanged; only for what --repeat can't say, such as an end")
 	f.StringVar(&o.locationName, "location-name", "", "place `name`")
 	f.StringVar(&o.address, "address", "", "street `address`")
 	f.StringVar(&o.mapURL, "map-url", "", "map `URL`")
@@ -729,7 +730,7 @@ func (a *app) sendEvent(cmd *cobra.Command, s *session, method, path string, o *
 func (a *app) uploadEvent(cmd *cobra.Command, s *session, method, path, file string, attrs map[string]any, out *client.Event) error {
 	f, err := os.Open(file) //nolint:gosec // G304: the person named this file
 	if err != nil {
-		return &output.Error{Code: output.CodeUsage, Message: err.Error()}
+		return fileError(file, err)
 	}
 	defer func() { _ = f.Close() }()
 	buf, contentType, err := eventMultipart(attrs, file, f)
@@ -795,7 +796,7 @@ func readDescription(path string, stdin io.Reader) (string, error) {
 	} else {
 		f, err := os.Open(path) //nolint:gosec // G304: the person named this file
 		if err != nil {
-			return "", &output.Error{Code: output.CodeUsage, Message: err.Error()}
+			return "", fileError(path, err)
 		}
 		defer func() { _ = f.Close() }()
 		r = f
@@ -814,10 +815,22 @@ func readDescription(path string, stdin io.Reader) (string, error) {
 	return string(data), nil
 }
 
+// fileError reports a file the person named that pcal can't open. A path
+// that looks like a token isn't repeated (see looksLikeToken), as it would
+// be in the *fs.PathError's own message.
+func fileError(path string, err error) error {
+	message := err.Error()
+	var pathErr *fs.PathError
+	if looksLikeToken(path) && errors.As(err, &pathErr) {
+		message = pathErr.Op + " " + displayTagArg(path) + ": " + pathErr.Err.Error()
+	}
+	return &output.Error{Code: output.CodeUsage, Message: message}
+}
+
 func checkImageSize(path string) error {
 	info, err := os.Stat(path) //nolint:gosec // G304: the person named this file
 	if err != nil {
-		return &output.Error{Code: output.CodeUsage, Message: err.Error()}
+		return fileError(path, err)
 	}
 	if info.IsDir() {
 		return &output.Error{Code: output.CodeUsage, Message: path + " is a directory"}

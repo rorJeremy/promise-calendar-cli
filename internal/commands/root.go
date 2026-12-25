@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
 	"strings"
 	"time"
 
@@ -114,7 +115,7 @@ func isTerminal(f *os.File) bool {
 // Run runs pcal with args (not including the program name) and returns the
 // exit code. Every run builds a fresh command tree, so runs share no state.
 func Run(args []string, streams Streams) int {
-	a := &app{streams: streams, getenv: os.Getenv}
+	a := &app{streams: streams, getenv: os.Getenv} //nolint:forbidigo // the one place the real environment comes in
 	return execute(a, newRootCmd(a), args)
 }
 
@@ -144,6 +145,7 @@ func execute(a *app, root *cobra.Command, args []string) int {
 		// flag, the wrong arguments, or a missing required flag.
 		e = &output.Error{Code: output.CodeUsage, Message: err.Error(), Cause: err}
 	}
+	e = withoutTokens(e)
 	if e.Code == output.CodeInterrupted || e.Code == output.CodeTerminated {
 		// Canceling isn't a failure: one line on stderr, below whatever
 		// prompt was showing, and never the envelope (as basecamp-cli's
@@ -161,6 +163,47 @@ func execute(a *app, root *cobra.Command, args []string) int {
 		e = &withHint
 	}
 	return a.errorPrinter().PrintError(e)
+}
+
+// tokenLike matches a pcal token, or the start of one, inside a longer text.
+var tokenLike = regexp.MustCompile(`pcal_[0-9A-Za-z_-]+`)
+
+// cutTokens replaces anything in text that looks like a token.
+func cutTokens(text string) string {
+	return tokenLike.ReplaceAllString(text, "pcal_…")
+}
+
+// withoutTokens returns e with anything that looks like a token cut from its
+// message, hint, and fields. pflag, net/url, gojq, the server, and others
+// quote what was typed, so this is done once, where every error goes through,
+// and not by each command.
+func withoutTokens(e *output.Error) *output.Error {
+	clean := *e
+	clean.Message = cutTokens(e.Message)
+	clean.Hint = cutTokens(e.Hint)
+	if e.Fields != nil {
+		clean.Fields = make(map[string][]string, len(e.Fields))
+		for name, messages := range e.Fields {
+			for _, message := range messages {
+				clean.Fields[name] = append(clean.Fields[name], cutTokens(message))
+			}
+		}
+	}
+	return &clean
+}
+
+// tokenCutter writes to w what's written to it, with anything that looks like
+// a token cut out. The --verbose log goes through one: a title typed as an
+// argument is in the URL of the request that looks it up.
+type tokenCutter struct{ w io.Writer }
+
+// Write implements io.Writer. Each call has to hold whole lines, as the
+// client's log does, or a token split across two would get through.
+func (c tokenCutter) Write(p []byte) (int, error) {
+	if _, err := io.WriteString(c.w, cutTokens(string(p))); err != nil {
+		return 0, err
+	}
+	return len(p), nil
 }
 
 // helpHint returns "Run `<command> --help` for usage." for cmd, the

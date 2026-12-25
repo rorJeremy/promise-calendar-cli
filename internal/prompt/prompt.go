@@ -126,7 +126,7 @@ func (p Prompter) Text(ctx context.Context, fields ...TextField) error {
 // looks like the other one (Jeremy's Gate 4 decision). Password stays
 // drawn, because the cursor still shows where the answer goes.
 //
-// On that one line, Esc cancels (Jeremy's Phase 9 review). huh's accessible
+// On that one line, Esc cancels (Jeremy's decision). huh's accessible
 // confirm cannot: it reads a line and has no way to report a cancel
 // (huh v2.0.3 field_confirm.go RunAccessible, accessibility.go PromptString),
 // so the keys are read here and huh only sees a finished line. Enter,

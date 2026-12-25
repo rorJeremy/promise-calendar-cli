@@ -1,6 +1,6 @@
 // Package version reports which build of pcal is running. Release builds
-// will set Version, Commit, and Date with -ldflags "-X …" (the goreleaser
-// config the plan adds in Phase 14); a plain `go build` keeps the defaults.
+// set Version, Commit, and Date with -ldflags "-X …" (.goreleaser.yaml); a
+// plain `go build` keeps the defaults.
 package version
 
 import (
@@ -35,8 +35,7 @@ func moduleVersion() string {
 
 // Shown is the version a person sees. ldflags win. When Version is still
 // "dev", a module version is used with one leading "v" removed, so a
-// `go install …@v0.1.0` build reports 0.1.0 (Jeremy's Gate 2 decision,
-// Phase 13).
+// `go install …@v0.1.0` build reports 0.1.0 (Jeremy's Gate 2 decision).
 func Shown() string {
 	if Version != "dev" {
 		return Version

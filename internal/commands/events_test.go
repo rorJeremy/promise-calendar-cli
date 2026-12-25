@@ -15,12 +15,11 @@ import (
 
 	"github.com/rorJeremy/promise-calendar-cli/internal/client"
 	"github.com/rorJeremy/promise-calendar-cli/internal/config"
-	"github.com/rorJeremy/promise-calendar-cli/skills"
 )
 
 // eventNotFoundHintWant is the exit 2 hint. It names the 365 cap and does
 // not claim `pcal events list --search` will show an id the list can't
-// return (Gate 4c, G4b-F2). The unicode minus matches the skill.
+// return (Gate 4c, G4b-F2).
 const eventNotFoundHintWant = "use the event's ID. `pcal events list` doesn't include a series outside today−1 year through today+2 years, or one past 365 occurrences"
 
 const worshipNightID = "2c8f0476-9289-5844-9a29-c7fb20a9f3b3"
@@ -753,9 +752,9 @@ func TestEventsShowDoesntRepeatATokenLikeTitle(t *testing.T) {
 	require.NotContains(t, decodeError(t, r.stdout).Error.Hint, "--search")
 }
 
-// The plan says the README and the skill document the server's 365
-// occurrence cap and tell the reader an old series needs its UUID.
-func TestReadmeAndSkillDocumentTheOccurrenceCap(t *testing.T) {
+// The README documents the server's 365 occurrence cap and tells the reader
+// an old series needs its UUID.
+func TestReadmeDocumentsTheOccurrenceCap(t *testing.T) {
 	_, file, _, ok := runtime.Caller(0)
 	require.True(t, ok)
 	readme, err := os.ReadFile(filepath.Join(filepath.Dir(file), "..", "..", "README.md"))
@@ -765,10 +764,6 @@ func TestReadmeAndSkillDocumentTheOccurrenceCap(t *testing.T) {
 	require.Contains(t, text, "UUID")
 	require.NotContains(t, text, "events list --search")
 	require.Contains(t, text, eventNotFoundHintWant)
-
-	skill := string(skills.Skill)
-	require.Contains(t, skill, "365")
-	require.Contains(t, skill, "old daily series needs the UUID")
 }
 
 // Midnight is 12, not 0. 2026-01-15 is standard time in Chicago, so

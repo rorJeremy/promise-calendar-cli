@@ -218,7 +218,7 @@ func TestRepeat(t *testing.T) {
 		in   string
 		want string
 	}{
-		// The plan's forms.
+		// One phrase of each kind.
 		{"daily", "FREQ=DAILY"},
 		{"weekly on sun", "FREQ=WEEKLY;BYDAY=SU"},
 		{"every 2 weeks on tue,thu", "FREQ=WEEKLY;INTERVAL=2;BYDAY=TU,TH"},

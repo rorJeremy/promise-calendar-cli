@@ -45,7 +45,7 @@ func TestExitCodes(t *testing.T) {
 
 // TestErrorExitCode pins the exit code each envelope error code maps to.
 //
-// Deviations from fizzy-cli, where the design wins: fizzy maps a 422 to exit
+// Where pcal differs from fizzy-cli on purpose: fizzy maps a 422 to exit
 // 7 (errors.go#FromHTTPStatus → NewValidationError → CodeAPI), and its
 // default branch maps a 400, like any status it doesn't name, to 7 as well.
 // pcal treats both as invalid input: CodeInvalidInput (400) and
