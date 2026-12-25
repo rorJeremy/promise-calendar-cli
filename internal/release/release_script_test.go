@@ -18,18 +18,28 @@ func TestReleaseScriptStopsBeforeDoingAnything(t *testing.T) {
 	}
 	ready := []string{"VERSION=9.9.9", "IMAGE=" + image}
 
+	const origin = "https://github.com/rorJeremy/promise-calendar-cli.git"
+	script, err := filepath.Abs("release.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	tests := []struct {
-		name string
-		env  []string
-		want string
+		name   string
+		env    []string
+		origin string
+		want   string
 	}{
-		{"no version", []string{"IMAGE=" + image}, "VERSION: set it to the new version"},
-		{"no image", []string{"VERSION=9.9.9"}, "IMAGE: set it to a real image"},
-		{"a version with a v", []string{"VERSION=v9.9.9", "IMAGE=" + image}, "leave the v off"},
-		{"an image that isn't there", []string{"VERSION=9.9.9", "IMAGE=/nonexistent.png"}, "no image at /nonexistent.png"},
-		{"PCAL_TOKEN is set", append([]string{"PCAL_TOKEN="}, ready...), "PCAL_TOKEN is set"},
-		{"PCAL_URL is set", append([]string{"PCAL_URL=http://127.0.0.1"}, ready...), "PCAL_URL is set"},
-		{"no terminal, as when an agent runs it", ready, "a person has to run it, in a terminal"},
+		{"no version", []string{"IMAGE=" + image}, origin, "VERSION: set it to the new version"},
+		{"no image", []string{"VERSION=9.9.9"}, origin, "IMAGE: set it to a real image"},
+		{"a version with a v", []string{"VERSION=v9.9.9", "IMAGE=" + image}, origin, "leave the v off"},
+		{"an image that isn't there", []string{"VERSION=9.9.9", "IMAGE=/nonexistent.png"}, origin, "no image at /nonexistent.png"},
+		{"PCAL_TOKEN is set", append([]string{"PCAL_TOKEN="}, ready...), origin, "PCAL_TOKEN is set"},
+		{"PCAL_URL is set", append([]string{"PCAL_URL=http://127.0.0.1"}, ready...), origin, "PCAL_URL is set"},
+		{"a fork", ready, "https://github.com/someone/promise-calendar-cli.git", "origin isn't rorJeremy/promise-calendar-cli on GitHub"},
+		{"another repo", ready, "git@github.com:rorJeremy/promise-calendar-cli-notes.git", "origin isn't rorJeremy/promise-calendar-cli on GitHub"},
+		{"no terminal, as when an agent runs it", ready, origin, "a person has to run it, in a terminal"},
+		{"no terminal, over SSH", ready, "git@github.com:rorJeremy/promise-calendar-cli.git", "a person has to run it, in a terminal"},
 	}
 
 	for _, tt := range tests {
@@ -38,12 +48,19 @@ func TestReleaseScriptStopsBeforeDoingAnything(t *testing.T) {
 			mark := filepath.Join(bin, "called")
 			for _, tool := range []string{"git", "mise", "gh", "brew", "make", "go"} {
 				stub := "#!/bin/sh\necho \"$0 $*\" >>'" + mark + "'\nexit 1\n"
+				if tool == "git" {
+					// Reading origin's address changes nothing. It has to be
+					// this repo's, wherever the script was started from.
+					stub = "#!/bin/sh\nif [ \"$*\" = 'remote get-url origin' ] && [ -f internal/release/release.sh ]; then echo '" + tt.origin + "'; exit; fi\n" +
+						strings.TrimPrefix(stub, "#!/bin/sh\n")
+				}
 				if err := os.WriteFile(filepath.Join(bin, tool), []byte(stub), 0o700); err != nil { //nolint:gosec // a stub has to be executable
 					t.Fatal(err)
 				}
 			}
-			cmd := exec.Command("/bin/sh", "release.sh")
-			cmd.Env = append([]string{"PATH=" + bin, "HOME=" + t.TempDir()}, tt.env...)
+			cmd := exec.Command("/bin/sh", script)
+			cmd.Dir = t.TempDir()
+			cmd.Env = append([]string{"PATH=" + bin + ":/usr/bin:/bin", "HOME=" + t.TempDir()}, tt.env...)
 
 			out, err := cmd.CombinedOutput()
 

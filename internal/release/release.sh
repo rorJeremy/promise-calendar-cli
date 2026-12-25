@@ -33,12 +33,19 @@ release() {
 	[ -f "$IMAGE" ] || stop "no image at $IMAGE"
 	[ -z "${PCAL_TOKEN+x}" ] || stop "PCAL_TOKEN is set; unset it, so the smoke test logs in as you would"
 	[ -z "${PCAL_URL+x}" ] || stop "PCAL_URL is set; unset it, so the smoke test uses the production calendar"
+
+	# Work in the repo this script is in, wherever it was started from.
+	IMAGE="$(cd "$(dirname "$IMAGE")" && pwd)/$(basename "$IMAGE")"
+	cd "$(dirname "$0")/../.."
+	REPO=rorJeremy/promise-calendar-cli
+	origin=$(git remote get-url origin)
+	case "${origin%.git}" in
+	"https://github.com/$REPO" | "git@github.com:$REPO" | "ssh://git@github.com/$REPO") ;;
+	*) stop "origin isn't $REPO on GitHub; see \`git remote -v\`" ;;
+	esac
 	[ -t 0 ] || stop "this logs in to production and publishes a release, so a person has to run it, in a terminal"
 
 	TAG="v$VERSION"
-	REPO=rorJeremy/promise-calendar-cli
-
-	cd "$(git rev-parse --show-toplevel)"
 	git fetch --tags origin
 	git checkout main
 	git pull --ff-only origin main
