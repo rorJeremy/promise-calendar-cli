@@ -217,12 +217,16 @@ func TestGoReleaserFailsClosed(t *testing.T) {
 			continue
 		}
 		for script, want := range map[string]bool{
-			"echo 1.2.3; echo abc123; echo 2026-12-24":                             true,
-			"echo dev; echo abc123; echo 2026-12-24":                               false,
-			"echo 0.0.0-20261224050607-abcdef123456; echo abc123; echo 2026-12-24": false,
-			"echo 1.2.3; echo none; echo 2026-12-24":                               false,
-			"echo 1.2.3; echo abc123; echo unknown":                                false,
-			"echo 1.2.3; echo abc123; echo now; exit 1":                            false,
+			"echo 1.2.3; echo abc123; echo 2026-12-24":                                    true,
+			"echo dev; echo abc123; echo 2026-12-24":                                      false,
+			"echo 0.0.0-20261224050607-abcdef123456; echo abc123; echo 2026-12-24":        false,
+			"echo 1.2.3; echo none; echo 2026-12-24":                                      false,
+			"echo 1.2.3; echo abc123; echo unknown":                                       false,
+			"echo 1.2.3; echo abc123; echo now; exit 1":                                   false,
+			"echo 1.2.4-0.20261225063614-d5789eb67c55; echo abc123; echo 2026-12-24":      false,
+			"echo 1.2.3-rc.1.0.20261225063614-d5789eb67c55; echo abc123; echo 2026-12-24": false,
+			"echo 1.2.3+dirty; echo abc123; echo 2026-12-24":                              false,
+			"echo 1.2.2; echo abc123; echo 2026-12-24":                                    false,
 			"exit 0":                             false,
 			"echo":                               false,
 			"echo; echo abc123; echo 2026-12-24": false,
@@ -256,7 +260,7 @@ func runHook(t *testing.T, hook, program, script string) (string, bool) {
 	if err := os.WriteFile(path, []byte("#!/bin/sh\n"+script+"\n"), 0o700); err != nil { //nolint:gosec // a stub has to be executable
 		t.Fatal(err)
 	}
-	hook = strings.NewReplacer("{{ .Path }}", path, "{{ .Os }}", "os", "{{ .Runtime.Goos }}", "os",
+	hook = strings.NewReplacer("{{ .Path }}", path, "{{ .Version }}", "1.2.3", "{{ .Os }}", "os", "{{ .Runtime.Goos }}", "os",
 		"{{ .Arch }}", "arch", "{{ .Runtime.Goarch }}", "arch").Replace(hook)
 	cmd := exec.Command("/bin/sh", "-c", hook) //nolint:gosec // the hook is this repo's own
 	cmd.Dir = t.TempDir()
