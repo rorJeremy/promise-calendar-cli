@@ -207,5 +207,5 @@ func TestSkillFrontmatter(t *testing.T) {
 	header, body, ok := strings.Cut(strings.TrimPrefix(text, "---\n"), "\n---\n")
 	require.True(t, ok)
 	require.Contains(t, header, "calendar")
-	require.NotEmpty(t, strings.TrimSpace(body))
+	require.Contains(t, body, "Run `pcal --help`", "the skill's one instruction")
 }
