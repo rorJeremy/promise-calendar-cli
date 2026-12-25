@@ -98,7 +98,7 @@ func (a *app) credentials() (credentialStore, error) {
 func (a *app) newClient(baseURL, token string) *client.Client {
 	opts := a.clientOptions
 	if a.flags.verbose {
-		opts.Verbose = a.streams.Err
+		opts.Verbose = tokenCutter{a.streams.Err}
 	}
 	return client.New(baseURL, token, opts)
 }

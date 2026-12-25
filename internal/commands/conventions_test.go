@@ -9,6 +9,7 @@ import (
 	"github.com/spf13/pflag"
 	"github.com/stretchr/testify/require"
 
+	"github.com/rorJeremy/promise-calendar-cli/internal/output"
 	"github.com/rorJeremy/promise-calendar-cli/internal/parse"
 )
 
@@ -58,7 +59,7 @@ func TestNoErrorRepeatsATokenTypedOnTheCommandLine(t *testing.T) {
 	for cmd, words := range everyCommand(t) {
 		lines := [][]string{
 			{secret}, {secret, secret}, {secret, secret, secret},
-			{"--yes", secret}, {"--yes", worshipNightID, secret},
+			{"--yes", secret}, {"--yes", worshipNightID, secret}, {"--verbose", secret},
 			{"--" + secret}, {"--" + secret + "=1"},
 		}
 		addFlag := func(f *pflag.Flag) {
@@ -87,6 +88,24 @@ func TestNoErrorRepeatsATokenTypedOnTheCommandLine(t *testing.T) {
 		}
 	}
 	require.Greater(t, failed, 300, "too few of these failed to prove anything")
+}
+
+// The message, the hint, and a 422's fields can each quote what was typed.
+func TestWithoutTokensCleansTheWholeError(t *testing.T) {
+	const token = "pcal_0123456789abcdef"
+	typed := &output.Error{
+		Code:    output.CodeValidation,
+		Message: "Name \"" + token + "\" is taken",
+		Hint:    "try `pcal tags show " + token + "`",
+		Fields:  map[string][]string{"name": {"\"" + token + "\" is taken"}},
+	}
+
+	clean := withoutTokens(typed)
+
+	require.Equal(t, "Name \"pcal_…\" is taken", clean.Message)
+	require.Equal(t, "try `pcal tags show pcal_…`", clean.Hint)
+	require.Equal(t, map[string][]string{"name": {"\"pcal_…\" is taken"}}, clean.Fields)
+	require.Contains(t, typed.Fields["name"][0], token, "the error itself is left as it was")
 }
 
 // A script can't delete, revoke, or rotate something by forgetting --yes:
