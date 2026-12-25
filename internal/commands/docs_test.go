@@ -35,8 +35,15 @@ var (
 	docWord = regexp.MustCompile(`"[^"]*"|'[^']*'|\S+`)
 )
 
-// documentedCommands returns every `pcal …` command line in text, from
-// fenced blocks and inline code, without the brackets around optional parts.
+// commandStart is where a pcal command starts in a line: at its beginning, or
+// after a pipe, a semicolon, or an &. A shell prompt and any variables set for
+// the command can come first.
+var commandStart = regexp.MustCompile(`(?:^|[|;&])\s*(?:[$%]\s+)?(?:\w+=\S*\s+)*(pcal )`)
+
+// documentedCommands returns every `pcal …` command in text, from fenced
+// blocks and inline code, without the brackets around optional parts. Each
+// runs to the end of its line, so the first of two joined by a pipe includes
+// the second.
 func documentedCommands(text string) []string {
 	var lines []string
 	for _, block := range codeFence.FindAllStringSubmatch(text, -1) {
@@ -49,11 +56,8 @@ func documentedCommands(text string) []string {
 	}
 	var commands []string
 	for _, line := range lines {
-		if at := strings.Index(line, "| pcal "); at >= 0 {
-			line = line[at+2:]
-		}
-		if strings.HasPrefix(line, "pcal ") {
-			commands = append(commands, strings.NewReplacer("[", "", "]", "").Replace(line))
+		for _, match := range commandStart.FindAllStringSubmatchIndex(line, -1) {
+			commands = append(commands, strings.NewReplacer("[", "", "]", "").Replace(line[match[2]:]))
 		}
 	}
 	return commands
@@ -94,13 +98,40 @@ func checkDocumentedCommand(line string) string {
 	return ""
 }
 
+func TestDocumentedCommandsAreFound(t *testing.T) {
+	text := "Run `pcal login` or `$ pcal logout`, not `brew install pcal`.\n\n" +
+		"```sh\n" +
+		"pcal events show [ID]\n" +
+		"  $ pcal events lst\n" +
+		"% pcal whoami\n" +
+		"PCAL_URL=http://127.0.0.1 pcal tags list\n" +
+		"echo token | pcal login --with-token\n" +
+		"pcal tokens list | pcal rsvps lst\n" +
+		"brew install rorJeremy/tap/pcal\n" +
+		"```\n"
+
+	require.Equal(t, []string{
+		"pcal events show ID",
+		"pcal events lst",
+		"pcal whoami",
+		"pcal tags list",
+		"pcal login --with-token",
+		"pcal tokens list | pcal rsvps lst",
+		"pcal rsvps lst",
+		"pcal login",
+		"pcal logout",
+	}, documentedCommands(text))
+}
+
 func TestDocumentedCommandsExist(t *testing.T) {
 	require.Equal(t, "pcal events has no subcommand lst", checkDocumentedCommand("pcal events lst"))
 	require.Equal(t, "pcal events show has no --csv", checkDocumentedCommand(`pcal events show "A --nope title" --csv`))
 	require.Empty(t, checkDocumentedCommand("pcal events list --from D --csv"))
 
 	for name, text := range userDocs(t) {
-		for _, line := range documentedCommands(text) {
+		commands := documentedCommands(text)
+		require.NotEmpty(t, commands, "found no pcal commands in %s", name)
+		for _, line := range commands {
 			require.Empty(t, checkDocumentedCommand(line), "%s: %s", name, line)
 		}
 	}
