@@ -1,0 +1,124 @@
+package commands
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
+	"github.com/stretchr/testify/require"
+)
+
+// The rules every pcal command follows, checked by walking the command
+// tree, so a new command is held to them without anyone having to know them.
+
+// everyCommand returns every command under pcal's root, with the words that
+// reach it ("events", "image", "set").
+func everyCommand(t *testing.T) map[*cobra.Command][]string {
+	t.Helper()
+	found := map[*cobra.Command][]string{}
+	var walk func(cmd *cobra.Command, path []string)
+	walk = func(cmd *cobra.Command, path []string) {
+		for _, sub := range cmd.Commands() {
+			words := append(append([]string(nil), path...), sub.Name())
+			found[sub] = words
+			walk(sub, words)
+		}
+	}
+	walk(newRootCmd(&app{getenv: env(nil)}), nil)
+	require.Greater(t, len(found), 30, "the walk missed most of the tree")
+	return found
+}
+
+// A token typed as an argument is in the shell's history already. No error
+// repeats it into logs and scrollback too, whatever the command and however
+// many words follow it.
+func TestNoCommandRepeatsATokenTypedAsAnArgument(t *testing.T) {
+	const secret = "pcal_secret"
+	for _, words := range everyCommand(t) {
+		for _, count := range []int{1, 2, 3} {
+			args := append([]string(nil), words...)
+			for range count {
+				args = append(args, secret)
+			}
+			t.Run(strings.Join(args, " "), func(t *testing.T) {
+				t.Setenv("HOME", t.TempDir())
+				cal := newFakeCalendar(t)
+				h := newHarness(t, cal.URL())
+				h.env["PCAL_TOKEN"] = goodToken
+
+				r := h.run(args...)
+
+				require.NotZero(t, r.code, "stdout: %s", r.stdout)
+				require.NotContains(t, r.stdout+r.stderr, secret)
+			})
+		}
+	}
+}
+
+// A script can't delete, revoke, or rotate something by forgetting --yes:
+// with no terminal to ask in, the command fails before any request.
+func TestDestructiveCommandsRefuseBeforeAnyRequest(t *testing.T) {
+	destructive := map[string]bool{"delete": true, "revoke": true, "rotate": true}
+	checked := 0
+	for cmd, words := range everyCommand(t) {
+		if !destructive[cmd.Name()] {
+			continue
+		}
+		checked++
+		t.Run(strings.Join(words, " "), func(t *testing.T) {
+			args := append([]string(nil), words...)
+			for range strings.Fields(cmd.Use)[1:] {
+				args = append(args, "2c8f0476-9289-5844-9a29-c7fb20a9f3b3")
+			}
+			cal := newFakeCalendar(t)
+			h := newHarness(t, cal.URL())
+			h.env["PCAL_TOKEN"] = goodToken
+
+			r := h.run(args...)
+
+			require.Equal(t, 1, r.code, "stdout: %s", r.stdout)
+			require.Contains(t, decodeError(t, r.stdout).Error.Message, "--yes wasn't set")
+			require.Empty(t, cal.requests())
+		})
+	}
+	require.GreaterOrEqual(t, checked, 5)
+}
+
+// cobra runs only the nearest PersistentPreRunE, so one on a subcommand
+// would replace the root's, which builds the printer.
+func TestOnlyTheRootHasAPersistentPreRun(t *testing.T) {
+	for cmd, words := range everyCommand(t) {
+		require.Nil(t, cmd.PersistentPreRunE, strings.Join(words, " "))
+		require.Nil(t, cmd.PersistentPreRun, strings.Join(words, " "))
+	}
+}
+
+// cobra shows help and exits 0 for a stray word after a group, unless the
+// group is built with newGroupCmd.
+func TestEveryGroupRejectsAStrayWord(t *testing.T) {
+	for cmd, words := range everyCommand(t) {
+		if !cmd.HasSubCommands() {
+			continue
+		}
+		r := runPcal(t, append(append([]string(nil), words...), "frobnicate")...)
+		require.Equal(t, 1, r.code, strings.Join(words, " "))
+		require.Equal(t, "usage", decodeError(t, r.stdout).Error.Code)
+	}
+}
+
+// Flags that would break a rule wherever they were added: --csv is for lists
+// only, no flag takes a token (it would land in shell history), and a comma
+// belongs to a tag's name, so nothing splits on one.
+func TestFlagRules(t *testing.T) {
+	for cmd, words := range everyCommand(t) {
+		path := strings.Join(words, " ")
+		require.Equal(t, cmd.Name() == "list", cmd.Flags().Lookup("csv") != nil, "%s: --csv is on every list and nothing else", path)
+		cmd.Flags().VisitAll(func(f *pflag.Flag) {
+			require.NotEqual(t, "stringSlice", f.Value.Type(), "%s --%s splits on commas; use StringArrayVar", path, f.Name)
+			if strings.Contains(f.Name, "token") {
+				require.Equal(t, "bool", f.Value.Type(), "%s --%s takes a token on the command line", path, f.Name)
+			}
+		})
+	}
+}

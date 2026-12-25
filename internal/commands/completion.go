@@ -1,8 +1,6 @@
 package commands
 
 import (
-	"fmt"
-
 	"github.com/spf13/cobra"
 
 	"github.com/rorJeremy/promise-calendar-cli/internal/output"
@@ -56,7 +54,7 @@ func completionArgs(cmd *cobra.Command, args []string) error {
 func shellError(name string) error {
 	return &output.Error{
 		Code:    output.CodeUsage,
-		Message: fmt.Sprintf("unknown shell %q", name),
+		Message: "unknown shell " + displayTagArg(name),
 		Hint:    "Use bash, zsh, or fish. Run `pcal completion --help` for usage.",
 	}
 }
