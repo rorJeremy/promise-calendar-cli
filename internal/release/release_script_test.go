@@ -39,9 +39,15 @@ func TestReleaseScriptStopsBeforeDoingAnything(t *testing.T) {
 		{"a fork", ready, "https://github.com/someone/promise-calendar-cli.git", "origin has to be"},
 		{"another repo", ready, "git@github.com:rorJeremy/promise-calendar-cli-notes.git", "origin has to be"},
 		{"another place to push", ready, origin + " https://github.com/someone/promise-calendar-cli.git", "origin has to be"},
+		{"another host, with this repo's address in its path", ready, "https://evil.example/@github.com/rorJeremy/promise-calendar-cli", "origin has to be"},
+		{"another GitHub repo, with this one's address in its path", ready, "https://github.com/evil/@github.com/rorJeremy/promise-calendar-cli", "origin has to be"},
+		{"another host, with this repo's address in its query", ready, "https://evil.example?@github.com/rorJeremy/promise-calendar-cli", "origin has to be"},
+		{"another host, with this repo's address in its fragment", ready, "https://evil.example#@github.com/rorJeremy/promise-calendar-cli", "origin has to be"},
+		{"another host to push to", ready, origin + " https://evil.example/@github.com/rorJeremy/promise-calendar-cli", "origin has to be"},
 		{"no terminal, as when an agent runs it", ready, origin, "a person has to run it, in a terminal"},
 		{"no terminal, over SSH", ready, "git@github.com:rorJeremy/promise-calendar-cli.git", "a person has to run it, in a terminal"},
 		{"no terminal, with a name in the address", ready, "https://rorJeremy@github.com/rorJeremy/promise-calendar-cli/", "a person has to run it, in a terminal"},
+		{"no terminal, with a name and a token in the address", ready, "https://x-access-token:github_pat_1aB@github.com/rorJeremy/promise-calendar-cli.git", "a person has to run it, in a terminal"},
 	}
 
 	for _, tt := range tests {

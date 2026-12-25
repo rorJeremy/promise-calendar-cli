@@ -42,9 +42,12 @@ release() {
 	for url in "$(git remote get-url origin)" "$(git remote get-url --push origin)"; do
 		url=${url%/}
 		case "${url%.git}" in
+		# A / before the @ (or a ?, or a #) ends the host's name, so the host is another one.
+		"https://"*[!A-Za-z0-9._~%:-]*"@github.com/$REPO") url= ;;
 		"https://github.com/$REPO" | "https://"*"@github.com/$REPO" | "git@github.com:$REPO" | "ssh://git@github.com/$REPO") ;;
-		*) stop "origin has to be https://github.com/$REPO or git@github.com:$REPO, to fetch and to push" ;;
+		*) url= ;;
 		esac
+		[ -n "$url" ] || stop "origin has to be https://github.com/$REPO or git@github.com:$REPO, to fetch and to push"
 	done
 	[ -t 0 ] || stop "this logs in to production and publishes a release, so a person has to run it, in a terminal"
 
