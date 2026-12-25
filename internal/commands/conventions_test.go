@@ -7,6 +7,8 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 	"github.com/stretchr/testify/require"
+
+	"github.com/rorJeremy/promise-calendar-cli/internal/parse"
 )
 
 // The rules every pcal command follows, checked by walking the command
@@ -120,5 +122,31 @@ func TestFlagRules(t *testing.T) {
 				require.Equal(t, "bool", f.Value.Type(), "%s --%s takes a token on the command line", path, f.Name)
 			}
 		})
+	}
+}
+
+// The help for --repeat is where a person or an agent learns which phrases
+// work. When it showed only "weekly on sun, …", nine agents out of nine wrote
+// an RRULE by hand for "every other Friday". So it lists a phrase of each
+// kind, and every phrase it lists has to parse.
+func TestRepeatHelpListsPhrasesThatWork(t *testing.T) {
+	for cmd, words := range everyCommand(t) {
+		flag := cmd.Flags().Lookup("repeat")
+		if flag == nil {
+			continue
+		}
+		path := strings.Join(words, " ")
+		_, list, ok := strings.Cut(flag.Usage, ": ")
+		require.True(t, ok, "%s --repeat lists no phrases: %s", path, flag.Usage)
+		var rules []string
+		for _, phrase := range strings.Split(list, ", ") {
+			rule, err := parse.Repeat(phrase)
+			require.NoError(t, err, "%s --repeat: %s", path, phrase)
+			rules = append(rules, rule)
+		}
+		all := strings.Join(rules, " ")
+		for _, kind := range []string{"DAILY", "WEEKLY;BYDAY", "INTERVAL", "MONTHLY;BYDAY=1", "YEARLY"} {
+			require.Contains(t, all, kind, "%s --repeat", path)
+		}
 	}
 }
