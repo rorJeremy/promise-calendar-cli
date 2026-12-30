@@ -9,8 +9,8 @@ import (
 )
 
 // confirmNo asks question, opening on No. Esc, Ctrl-C, and SIGTERM cancel
-// the same way a tag delete does, including Esc on the accessible line
-// (Phase 9). canceled and terminated are that command's own errors, not
+// the same way a tag delete does, including Esc on the accessible
+// line. canceled and terminated are that command's own errors, not
 // the login's. The caller has already checked that stdin and stderr are
 // both terminals.
 func (a *app) confirmNo(cmd *cobra.Command, question string, canceled, onTerminated error) (bool, error) {

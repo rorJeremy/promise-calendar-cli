@@ -98,7 +98,7 @@ func (a *app) credentials() (credentialStore, error) {
 func (a *app) newClient(baseURL, token string) *client.Client {
 	opts := a.clientOptions
 	if a.flags.verbose {
-		opts.Verbose = a.streams.Err
+		opts.Verbose = tokenCutter{a.streams.Err}
 	}
 	return client.New(baseURL, token, opts)
 }
@@ -223,13 +223,12 @@ func (a *app) now() time.Time {
 	if a.clock != nil {
 		return a.clock()
 	}
-	return time.Now()
+	return time.Now() //nolint:forbidigo // the one place the real clock comes in
 }
 
 // prompter returns a Prompter that reads stdin and draws on stderr. Its
 // prompts are plain when pcal's output is unstyled (NO_COLOR, CLICOLOR=0,
-// TERM=dumb; see colorDisabled), as the design's Output section says
-// (Jeremy's Gate 3c decision).
+// TERM=dumb; see colorDisabled).
 func (a *app) prompter() prompt.Prompter {
 	return prompt.New(a.streams.In, a.streams.Err, a.getenv, a.outputOptions().NoColor).WithProgramOptions(a.promptOptions...)
 }

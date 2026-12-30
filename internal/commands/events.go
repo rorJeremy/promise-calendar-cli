@@ -15,8 +15,8 @@ import (
 	"github.com/rorJeremy/promise-calendar-cli/internal/parse"
 )
 
-// newEventsCmd builds `pcal events`. List and show are Phase 10; later
-// phases add the write commands to this group.
+// newEventsCmd builds `pcal events`. The commands that change events are in
+// events_write.go.
 func newEventsCmd(a *app) *cobra.Command {
 	cmd := newGroupCmd("events", "List, show, and change events")
 	cmd.AddCommand(

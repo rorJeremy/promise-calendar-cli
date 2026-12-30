@@ -182,7 +182,7 @@ func TestPlainConfirmIsAccessible(t *testing.T) {
 
 // Esc at the accessible line cancels, the same as Esc on a drawn confirm.
 // huh's own prompt has no cancel: it reads a line, and Esc is just text
-// (Jeremy's Phase 9 review).
+// (Jeremy's decision).
 func TestAccessibleConfirmEscCancels(t *testing.T) {
 	tests := []struct {
 		name  string

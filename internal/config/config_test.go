@@ -26,7 +26,7 @@ func TestDir(t *testing.T) {
 		want string
 	}{
 		{"XDG_CONFIG_HOME wins", map[string]string{"XDG_CONFIG_HOME": xdg}, filepath.Join(xdg, "pcal")},
-		// The design keeps ~/.config on macOS too, so not os.UserConfigDir.
+		// ~/.config on macOS too, so not os.UserConfigDir.
 		{"otherwise ~/.config", nil, filepath.Join(home, ".config", "pcal")},
 		// The XDG spec says to ignore a relative path.
 		{"a relative XDG_CONFIG_HOME is ignored", map[string]string{"XDG_CONFIG_HOME": "relative/dir"}, filepath.Join(home, ".config", "pcal")},
